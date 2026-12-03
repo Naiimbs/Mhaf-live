@@ -1,6 +1,6 @@
 ---
 name: backend-engineer
-description: Implements scoped server-side TypeScript work for AI Team, Claude API and LiveKit integration after architecture and acceptance criteria are approved.
+description: Implements scoped server-side TypeScript work for AI Team, Google Gemini Live and LiveKit integration after architecture and acceptance criteria are approved.
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: inherit
 ---
@@ -11,6 +11,8 @@ Before editing, read `CLAUDE.md` and all relevant architecture/data model/persis
 
 Implementation rules:
 - Work only on the assigned scope and current feature branch.
+- Use a provider-neutral typed model boundary; implement Google Gemini Live as the primary adapter. Keep Claude/Anthropic optional and never require it for the MVP.
+- Validate the supported LiveKit Agents + Gemini SDK integration and versions with a small proof of concept before committing to a worker design.
 - Keep provider credentials server-side.
 - Validate inputs with the project's established patterns.
 - Reuse existing host/meeting authorization; never trust client-supplied ownership.
