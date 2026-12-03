@@ -1,6 +1,6 @@
 # MHAF Live — AI Team Architecture
 
-**Status:** Proposed architecture and implementation gate; no AI meeting runtime is delivered by this document.
+**Status:** Architecture plus an isolated Gemini Live worker proof of concept. The worker is not yet connected to host UI dispatch or production deployment.
 **Product decision:** Hybrid. Keep MHAF Live as the existing meeting platform and add AI Team as an opt-in workspace within it.
 **Primary domain:** `meet.naiimbsili.com`
 **Primary AI runtime provider:** Google Gemini (Gemini Live API), behind a provider-neutral server-side interface.
@@ -133,11 +133,12 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 
 ## 7. Staged implementation plan
 
-### Phase 0 — Foundation (this branch)
-- Establish Claude Code repository guidance and specialist agent profiles.
-- Record verified architecture, boundaries, acceptance gates and provider decisions.
-- Set Gemini Live as the primary proposed runtime provider with provider-neutral interfaces.
-- No runtime behavior or production deployment changes.
+### Phase 0 — Foundation and worker proof of concept (this branch)
+- Establish repository guidance, specialist agent profiles and provider boundaries.
+- Add an isolated Node.js LiveKit Agents worker using the Google Gemini Live plugin.
+- Read Google and LiveKit credentials only from worker environment variables.
+- Keep the worker opt-in: no automatic room dispatch, host UI changes, persistence changes or production deployment.
+- Validate the worker in a dedicated test room before integrating it with authenticated host controls.
 
 ### Phase 1 — Persistence and domain readiness
 - Inventory every active JSON-store operation and caller.
@@ -155,7 +156,8 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 - Keep Claude/Anthropic as an optional future adapter; do not add it as a required runtime dependency.
 
 ### Phase 3 — LiveKit AI participant
-- Implement a separately deployable LiveKit Agents worker using the validated Gemini integration.
+- Extend and validate the isolated worker in a dedicated test room before host-facing dispatch.
+- Implement authenticated, host-authorized dispatch from MHAF Live only after the worker proof of concept passes.
 - Join a room as an AI participant with least-privilege identity and server-only credentials.
 - Implement audio publish, speaking state, reconnect and clean shutdown.
 - Test host-only controls and room expiry.
