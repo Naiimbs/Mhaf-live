@@ -1,0 +1,17 @@
+{
+  "name": "mhaf-live-ai-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env src/agent.ts dev",
+    "start": "node --env-file-if-exists=.env src/agent.ts start"
+  },
+  "dependencies": {
+    "@livekit/agents": "^1.10.1",
+    "@livekit/agents-plugin-google": "^1.10.1"
+  }
+}
