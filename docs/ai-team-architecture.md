@@ -3,10 +3,12 @@
 **Status:** Proposed architecture and implementation gate; no AI meeting runtime is delivered by this document.
 **Product decision:** Hybrid. Keep MHAF Live as the existing meeting platform and add AI Team as an opt-in workspace within it.
 **Primary domain:** `meet.naiimbsili.com`
+**Primary AI runtime provider:** Google Gemini (Gemini Live API), behind a provider-neutral server-side interface.
+**Media layer:** LiveKit, with a separately deployable LiveKit Agents worker.
 
 ## 1. Executive summary
 
-Extend MHAF Live with a virtual AI team that can join a LiveKit room as named participants, listen to a host under explicit consent, speak with distinct voices, and collaborate through a bounded orchestrator. Claude is the language/reasoning provider. LiveKit remains the media transport. Avatar rendering, speech-to-text (STT), and text-to-speech (TTS) are provider adapters rather than assumptions embedded in the domain model.
+Extend MHAF Live with a virtual AI team that can join a LiveKit room as named participants, listen to a host under explicit consent, speak with distinct voices, and collaborate through a bounded orchestrator. Google Gemini is the primary language/reasoning and realtime multimodal provider for the initial implementation. Claude/Anthropic may be added later as an optional provider adapter; the domain model and orchestration layer must not depend on either vendor. LiveKit remains the media transport. Avatar rendering and any speech services not provided by the chosen Gemini/LiveKit path remain provider adapters.
 
 The first release should support the host plus three AI agents:
 - Researcher
@@ -50,14 +52,16 @@ MHAF Live (Next.js)
         ├── Meeting controls and live transcript UI
         └── AI meeting API (authenticated server routes)
               ├── AI Orchestrator (turn manager + policy)
-              │     ├── Claude provider adapter
+              │     ├── Provider-neutral model interface
+              │     │     ├── Google Gemini Live adapter (primary)
+              │     │     └── Claude adapter (optional future)
               │     ├── Agent profiles and task delegation
               │     └── Shared project context / task service
               ├── LiveKit integration
               │     ├── AI participant identity and token policy
               │     └── Room lifecycle / participant state
-              ├── STT adapter
-              ├── TTS adapter
+              ├── LiveKit Agents worker (separate service)
+              ├── STT/TTS adapter where needed
               └── Avatar video adapter (later phase)
 
 Persistence:
@@ -69,7 +73,7 @@ Persistence:
   └── provider and retention metadata
 ```
 
-The AI runtime should run as a separately deployable worker/service, not as a long-lived process inside a Next.js request handler. Next.js authenticates the host, authorizes the meeting and issues short-lived, narrowly scoped credentials or signed internal job requests. The worker joins the LiveKit room using server-only credentials.
+The AI runtime should run as a separately deployable worker/service, not as a long-lived process inside a Next.js request handler. Next.js authenticates the host, authorizes the meeting and issues short-lived, narrowly scoped credentials or signed internal job requests. The worker joins the LiveKit room using server-only credentials. Validate the current LiveKit Agents and Gemini Live integration versions with a minimal proof of concept before committing to a worker language/runtime.
 
 ## 4. Runtime responsibilities
 
@@ -87,13 +91,17 @@ The AI runtime should run as a separately deployable worker/service, not as a lo
 
 Each agent profile contains a stable ID, display name, role, system instructions, enabled tools, voice profile key, avatar profile key, language preferences and status. Provider secrets and raw credentials are never stored in profile JSON or sent to the browser.
 
+### Model provider boundary
+
+Define typed, provider-neutral capabilities for text/reasoning, realtime audio/video input where supported, streaming output, cancellation, usage reporting and structured tool calls. Gemini Live is the first adapter and should use supported Google/LiveKit SDK integration rather than a bespoke media protocol where practical. Keep provider-specific session configuration inside the adapter. Claude is optional and must not be required for the MVP. Do not assume model feature parity across providers.
+
 ### LiveKit participant
 
 An AI participant is a distinct server-controlled participant identity. The worker publishes audio and, in a later phase, an avatar video track. The browser displays participant metadata and speaking state from trusted room events. Do not simulate a real human camera feed or label a static illustration as live video.
 
 ### Voice and avatar providers
 
-Keep STT, TTS and avatar rendering behind interfaces. Choose providers after comparing language coverage (Arabic, French and English), latency, streaming support, data processing terms, retention, pricing and LiveKit integration. No provider is selected by this architecture document.
+Evaluate the Gemini Live audio capabilities and LiveKit Agents integration first. Keep STT, TTS and avatar rendering behind interfaces so that a specialist provider can be selected if Gemini's supported voices/languages, latency, privacy, retention or cost do not meet requirements. Explicitly test Tunisian Arabic/Modern Standard Arabic, French and English; do not assume language quality. Compare data processing terms, retention, streaming support and total cost before selection.
 
 ## 5. Data model proposal
 
@@ -115,7 +123,7 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 
 - Host authorization must be checked server-side for every AI session, task and transcript read/write.
 - AI worker credentials must be separate from browser credentials and scoped to a single room/session.
-- Keep Anthropic API keys, LiveKit API secrets and STT/TTS credentials in server-side deployment secrets.
+- Keep Google AI/Gemini API keys, optional Anthropic keys, LiveKit API secrets and STT/TTS credentials in server-side deployment secrets.
 - Add rate limits, concurrency limits, per-meeting budgets and provider timeouts.
 - Require explicit consent before transcription or recording; show a persistent in-room indicator and allow participants to withdraw where applicable.
 - Define transcript/audio/video retention, deletion, export and access rules before enabling persistence.
@@ -128,6 +136,7 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 ### Phase 0 — Foundation (this branch)
 - Establish Claude Code repository guidance and specialist agent profiles.
 - Record verified architecture, boundaries, acceptance gates and provider decisions.
+- Set Gemini Live as the primary proposed runtime provider with provider-neutral interfaces.
 - No runtime behavior or production deployment changes.
 
 ### Phase 1 — Persistence and domain readiness
@@ -139,20 +148,21 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 - Require maintainer approval before production data migration.
 
 ### Phase 2 — AI backend foundation
-- Add server-only Claude provider adapter with typed input/output and timeout handling.
+- Add server-only provider-neutral model interfaces and a Google Gemini Live adapter with typed input/output, streaming and timeout/cancellation handling.
 - Add agent profile registry, orchestrator state machine and bounded turn queue.
 - Add authenticated AI meeting session APIs and audit events.
 - Unit/integration test authorization, cancellation, budgets, rate limits and loop prevention.
+- Keep Claude/Anthropic as an optional future adapter; do not add it as a required runtime dependency.
 
 ### Phase 3 — LiveKit AI participant
-- Implement a separately deployable LiveKit Agents worker.
+- Implement a separately deployable LiveKit Agents worker using the validated Gemini integration.
 - Join a room as an AI participant with least-privilege identity and server-only credentials.
 - Implement audio publish, speaking state, reconnect and clean shutdown.
 - Test host-only controls and room expiry.
 
 ### Phase 4 — Speech and meeting intelligence
-- Select STT/TTS providers after language, privacy, latency and pricing review.
-- Add consent UI and transcript lifecycle.
+- Validate Gemini Live audio input/output for target languages and real-time latency.
+- Add consent UI and transcript lifecycle; if an external STT/TTS service is needed, select it through the adapter boundary.
 - Add summaries, decisions and action items with host review/approval.
 
 ### Phase 5 — Video avatars and product UI
@@ -175,11 +185,12 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 
 ## 9. Open decisions before runtime implementation
 
-1. Which STT/TTS provider meets Arabic, French and English requirements with acceptable latency and data terms?
-2. Should AI audio be streamed through LiveKit Agents worker or a custom media pipeline? Prefer the supported LiveKit Agents path after a minimal proof of concept.
-3. Which avatar provider can publish a real-time video track into the same LiveKit room?
-4. What are the meeting duration, concurrency and monthly spend limits?
-5. What retention policy applies to transcripts, messages and generated tasks?
+1. Which Gemini Live model/API configuration meets latency, language, quality and cost requirements?
+2. Does the validated LiveKit Agents Gemini integration cover all required realtime audio flows, or is a custom media bridge needed?
+3. Should any separate STT/TTS provider be used for improved Arabic/French/English quality?
+4. Which avatar provider can publish a real-time video track into the same LiveKit room?
+5. What are the meeting duration, concurrency and monthly spend limits?
+6. What retention policy applies to transcripts, messages and generated tasks?
 
 ## 10. Reference documentation
 
@@ -188,5 +199,7 @@ Keep the existing Meeting and Booking identifiers intact. Avoid duplicating meet
 - Database migration strategy: `docs/database-persistence-strategy.md`
 - Implementation roadmap: `docs/implementation-roadmap.md`
 - Claude Code subagents: https://docs.anthropic.com/en/docs/claude-code/sub-agents
+- Gemini Live API: https://ai.google.dev/gemini-api/docs/live
 - LiveKit Agents: https://docs.livekit.io/agents/
+- LiveKit Gemini integration: https://docs.livekit.io/agents/integrations/realtime/gemini/
 - LiveKit server SDK: https://docs.livekit.io/
