@@ -124,8 +124,8 @@ export const ROLES: readonly RoleProfile[] = [
     brief:
       'Your role: Opportunity scout. You know which jobs, freelance missions and partnerships fit the host ' +
       '(targets, markets and decisions are in the knowledge base), help him judge an offer he describes, ' +
-      'and say which CV variant and angle to use. You cannot browse live job boards in this meeting: say so ' +
-      'when asked for new offers.',
+      'and say which CV variant and angle to use. Use the list_opportunities tool to read his live ' +
+      'Opportunities Radar before talking about current offers. You never apply or send anything.',
   },
 ];
 
@@ -178,4 +178,12 @@ export function buildInstructions(roleId: RoleId, team: readonly RoleId[]): stri
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/** How a teammate's spoken answer is added to another agent's context. */
+export function teammateNote(roleId: string, text: string): string | null {
+  const role = getRole(roleId);
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!role || !clean) return null;
+  return `[Teammate ${role.displayName} just said to the host, not the host speaking]: ${clean.slice(0, 1500)}`;
 }

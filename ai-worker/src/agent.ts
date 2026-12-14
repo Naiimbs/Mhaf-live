@@ -27,12 +27,17 @@ import { fileURLToPath } from 'node:url';
 import { parseDispatchMetadata, primaryProvider, providerOrder, type ProviderMode } from './dispatch.ts';
 import { decideFloor, parseAddressing, TurnBudget } from './floor.ts';
 import { KnowledgeStore, MEMORY_CATEGORIES, MEMORY_RULES, presenceNote, PRIVACY_RULES } from './knowledge.ts';
-import { buildInstructions, getRole, type ProviderId, type RoleId } from './roles.ts';
+import { formatOpportunities, NotionClient } from './notion.ts';
+import { buildInstructions, getRole, teammateNote, type ProviderId, type RoleId } from './roles.ts';
 
 const AGENT_NAME = 'mhaf-ai-team';
 const ROLE_ATTRIBUTE = 'mhaf.ai.role';
 const AGENT_STATE_ATTRIBUTE = 'lk.agent.state';
 const BUSY_STATES = new Set(['thinking', 'speaking']);
+/** Agents share what they said with each other on this data-stream topic. */
+const TEAM_TOPIC = 'mhaf.ai.said';
+/** Roles that may read the live Opportunities Radar. */
+const RADAR_ROLES: RoleId[] = ['scout', 'advisor', 'talent'];
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name]?.trim();
@@ -118,11 +123,35 @@ class TeamAgent extends voice.Agent {
   private readonly opts: TeamAgentOptions;
   private leaving = false;
 
-  constructor(opts: TeamAgentOptions & { knowledge: KnowledgeStore }) {
-    const { knowledge, role } = opts;
+  constructor(opts: TeamAgentOptions & { knowledge: KnowledgeStore; radar?: { client: NotionClient; dataSourceId: string } }) {
+    const { knowledge, role, radar } = opts;
+    const radarTools =
+      radar && RADAR_ROLES.includes(role)
+        ? {
+            list_opportunities: llm.tool({
+              description:
+                "Read Naiim's live Opportunities Radar (jobs, missions, partnerships found by his opportunity agent), best score first.",
+              parameters: {
+                type: 'object',
+                properties: { limit: { type: 'number', description: 'How many offers, 1 to 15. Default 8.' } },
+                additionalProperties: false,
+              },
+              execute: async (args: { limit?: unknown }) => {
+                const limit = typeof args.limit === 'number' ? Math.min(Math.max(Math.round(args.limit), 1), 15) : 8;
+                try {
+                  return formatOpportunities(await radar.client.listOpportunities(radar.dataSourceId, limit));
+                } catch (error) {
+                  console.warn('[ai-team] radar unavailable:', error instanceof Error ? error.message : error);
+                  return 'The Opportunities Radar is not reachable right now.';
+                }
+              },
+            }),
+          }
+        : undefined;
     super({
       instructions: opts.instructions,
       tools: {
+        ...(radarTools ?? {}),
         remember: llm.tool({
           description:
             'Save one new durable fact about the host (Naiim) to long-term memory, shared with the whole AI team for future meetings.',
@@ -176,7 +205,15 @@ const agent = defineAgent({
     const mode = metadata.provider ?? providerModeFromEnv();
     const primary = primaryProvider(mode, role.order);
     const leadRole = metadata.leadRole;
-    const knowledge = new KnowledgeStore(env('AI_TEAM_KNOWLEDGE_DIR', './knowledge'));
+    const notionToken = process.env.NOTION_TOKEN?.trim();
+    const notion = notionToken ? new NotionClient(notionToken, env('NOTION_VERSION', '2025-09-03')) : undefined;
+    const memoryDataSourceId = process.env.NOTION_MEMORY_DATA_SOURCE_ID?.trim();
+    const radarDataSourceId = process.env.NOTION_RADAR_DATA_SOURCE_ID?.trim();
+    const knowledge = new KnowledgeStore(
+      env('AI_TEAM_KNOWLEDGE_DIR', './knowledge'),
+      notion && memoryDataSourceId ? { client: notion, dataSourceId: memoryDataSourceId } : undefined,
+    );
+    const radar = notion && radarDataSourceId ? { client: notion, dataSourceId: radarDataSourceId } : undefined;
     const knowledgeText = await knowledge.load();
     const baseInstructions = [buildInstructions(role.id, metadata.team), PRIVACY_RULES, MEMORY_RULES, knowledgeText]
       .filter(Boolean)
@@ -201,7 +238,7 @@ const agent = defineAgent({
       tts: new google.beta.TTS({ model: env('GEMINI_TTS_MODEL', 'gemini-3.8-flash-tts'), voiceName: role.voice }),
     });
 
-    const teamAgent = new TeamAgent({ ctx, role: role.id, team: metadata.team, leadRole, budget, instructions, knowledge });
+    const teamAgent = new TeamAgent({ ctx, role: role.id, team: metadata.team, leadRole, budget, instructions, knowledge, radar });
     // Keep the privacy rule accurate when guests join or leave.
     const refreshPresence = () => {
       void teamAgent.updateInstructions(`${baseInstructions}\n\n${presenceNote(guestCount())}`).catch(() => undefined);
@@ -214,6 +251,32 @@ const agent = defineAgent({
       agent: teamAgent,
       room: ctx.room,
       inputOptions: { participantIdentity: metadata.hostIdentity, closeOnDisconnect: true },
+    });
+
+    // Shared context: tell teammates what this agent said, and hear what they said.
+    const teammateIdentities = () =>
+      [...ctx.room.remoteParticipants.values()].filter((p) => p.attributes[ROLE_ATTRIBUTE]).map((p) => p.identity);
+    session.on(voice.AgentSessionEventTypes.ConversationItemAdded, (event) => {
+      const item = event.item;
+      if (item.type !== 'message' || item.role !== 'assistant' || item.interrupted) return;
+      const text = item.textContent?.trim();
+      const destinationIdentities = teammateIdentities();
+      if (!text || destinationIdentities.length === 0) return;
+      void ctx.room.localParticipant
+        ?.sendText(text, { topic: TEAM_TOPIC, destinationIdentities, attributes: { role: role.id } })
+        .catch(() => undefined);
+    });
+    ctx.room.registerTextStreamHandler(TEAM_TOPIC, (reader) => {
+      void (async () => {
+        const text = await reader.readAll();
+        const fromRole = reader.info.attributes?.role ?? '';
+        if (fromRole === role.id || !metadata.team.includes(fromRole as RoleId)) return;
+        const note = teammateNote(fromRole, text);
+        if (!note) return;
+        const chatCtx = teamAgent.chatCtx.copy();
+        chatCtx.addMessage({ role: 'user', content: note });
+        await teamAgent.updateChatCtx(chatCtx);
+      })().catch((error: unknown) => console.warn('[ai-team] teammate note failed:', error instanceof Error ? error.message : error));
     });
   },
 });

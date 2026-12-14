@@ -11,6 +11,12 @@
  */
 import { appendFile, mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { NotionClient } from './notion.ts';
+
+export interface NotionMemoryMirror {
+  client: NotionClient;
+  dataSourceId: string;
+}
 
 export const MEMORY_FILE = 'learned.jsonl';
 export const MEMORY_CATEGORIES = [
@@ -99,11 +105,45 @@ export function renderKnowledge(docs: { name: string; text: string }[], memory: 
   return text;
 }
 
+/** Local facts first, then shared (Notion) facts not already known locally. */
+export function mergeMemory(local: readonly MemoryEntry[], shared: readonly MemoryEntry[]): MemoryEntry[] {
+  const seen = new Set(local.map((entry) => entry.fact.toLowerCase()));
+  const merged = [...local];
+  for (const entry of shared) {
+    const key = entry.fact.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(entry);
+    }
+  }
+  return merged.sort((a, b) => a.at.localeCompare(b.at));
+}
+
 export class KnowledgeStore {
   readonly dir: string;
+  private readonly mirror?: NotionMemoryMirror;
+  private sharedMemory: MemoryEntry[] = [];
 
-  constructor(dir: string) {
+  constructor(dir: string, mirror?: NotionMemoryMirror) {
     this.dir = dir;
+    this.mirror = mirror;
+  }
+
+  /** Facts saved by any of Naiim's agents in the shared Notion memory. Best-effort. */
+  private async readSharedMemory(): Promise<MemoryEntry[]> {
+    if (!this.mirror) return [];
+    try {
+      const facts = await this.mirror.client.listMemory(this.mirror.dataSourceId);
+      return facts.map((fact) => ({
+        at: fact.learnedOn || '1970-01-01',
+        by: fact.agent,
+        category: MEMORY_CATEGORIES.includes(fact.category as MemoryCategory) ? (fact.category as MemoryCategory) : 'other',
+        fact: fact.fact,
+      }));
+    } catch (error) {
+      console.warn('[ai-team] shared memory unavailable:', error instanceof Error ? error.message : error);
+      return [];
+    }
   }
 
   private get memoryPath(): string {
@@ -129,17 +169,24 @@ export class KnowledgeStore {
   }
 
   async load(): Promise<string> {
-    const [docs, memory] = await Promise.all([this.readDocs(), this.readMemory()]);
-    return renderKnowledge(docs, memory);
+    const [docs, memory, shared] = await Promise.all([this.readDocs(), this.readMemory(), this.readSharedMemory()]);
+    this.sharedMemory = shared;
+    return renderKnowledge(docs, mergeMemory(memory, shared));
   }
 
   /** Appends one validated fact. Single-line appends are safe across agent processes. */
   async remember(rawFact: unknown, rawCategory: unknown, by: string): Promise<FactCheck> {
-    const check = checkFact(rawFact, rawCategory, await this.readMemory());
+    const check = checkFact(rawFact, rawCategory, mergeMemory(await this.readMemory(), this.sharedMemory));
     if (!check.ok) return check;
     const entry: MemoryEntry = { at: new Date().toISOString(), by, category: check.category, fact: check.fact };
     await mkdir(this.dir, { recursive: true });
     await appendFile(this.memoryPath, JSON.stringify(entry) + '\n', 'utf8');
+    if (this.mirror) {
+      // Mirror so Naiim's other agents see it; the local copy is the source of truth.
+      await this.mirror.client
+        .addMemory(this.mirror.dataSourceId, { fact: entry.fact, category: entry.category, agent: by, learnedOn: entry.at.slice(0, 10) })
+        .catch((error: unknown) => console.warn('[ai-team] could not mirror memory to Notion:', error instanceof Error ? error.message : error));
+    }
     return check;
   }
 }

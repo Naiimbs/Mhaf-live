@@ -39,6 +39,28 @@ Every agent knows the same things about Naiim:
   public; `knowledge/` is git-ignored and the Docker image keeps it on a
   volume (`/data/knowledge`).
 
+## Linked with Naiim's other agents (`src/notion.ts`)
+
+With `NOTION_TOKEN` set (a Notion internal integration shared with both
+databases):
+
+- **AI Team Memory**: every fact saved with `remember` is also written to the
+  Notion database `NOTION_MEMORY_DATA_SOURCE_ID`, and at join every agent
+  reads the newest 100 facts from it. Naiim's Claude project agents use the
+  same database through the Notion connector, so what one side learns, the
+  other knows. Tick **Reviewed** once a fact is merged into the knowledge base.
+- **Opportunities Radar**: Rim (and Amine, Hédi) can call
+  `list_opportunities` to read the live radar (`NOTION_RADAR_DATA_SOURCE_ID`),
+  best score first, skipping skipped/expired offers. Read only.
+- If Notion is down, agents keep working from the local folder.
+
+## Agents hear each other
+
+After each answer, an agent sends its text to its teammates on the data
+topic `mhaf.ai.said`. Teammates add it to their context, labelled as a
+teammate (not the host), so the roundtable builds on what was said. This
+never triggers a reply: agents still only answer the host.
+
 ## Who speaks (floor control, `src/floor.ts`)
 
 - Agents listen **only to the host** (exact identity), never to guests or to
@@ -66,7 +88,7 @@ Every agent knows the same things about Naiim:
 ```bash
 cp .env.example .env   # fill in locally, never commit
 npm install
-npm test               # floor control, teams, memory, provider rotation, contract
+npm test               # floor control, teams, memory, Notion, provider rotation, contract
 npm run typecheck
 npm run dev
 ```
@@ -86,6 +108,9 @@ Node.js 24 is required to run the worker (it runs TypeScript directly).
 | `GEMINI_STT_MODEL` | No | `gemini-3.5-transcribe-live` |
 | `GEMINI_TTS_MODEL` | No | `gemini-3.8-flash-tts` |
 | `AI_TEAM_KNOWLEDGE_DIR` | No | `./knowledge` (`/data/knowledge` in Docker) |
+| `NOTION_TOKEN` | No | Offline without it |
+| `NOTION_RADAR_DATA_SOURCE_ID` | No | — |
+| `NOTION_MEMORY_DATA_SOURCE_ID` | No | — |
 | `AI_TEAM_MAX_TURNS_PER_AGENT` | No | `30` |
 | `AI_TEAM_MAX_MINUTES` | No | `45` |
 
@@ -102,12 +127,10 @@ docker run --env-file ai-worker/.env -v /srv/mhaf-knowledge:/data/knowledge mhaf
 ## Not done yet
 
 - Not tested against a live LiveKit room or real Gemini/Claude keys.
-- Agents do not hear each other's answers yet (each only has the host's turns
-  and its own replies in context).
-- Rim cannot search live job boards from the meeting yet; she works from the
-  knowledge base and what Naiim tells her.
-- Learned facts stay on the worker's volume; syncing them back into the
-  knowledge base files is manual for now.
+- Rim reads the radar but does not search job boards herself; the
+  opportunity agent fills the radar.
+- Merging reviewed facts from AI Team Memory into the knowledge base files is
+  still a manual (or Claude project) step.
 - No transcript storage, summaries or avatars. Storing anything needs the
   consent and retention rules in `docs/ai-team-architecture.md` first.
 - Tunisian Derja quality of STT/TTS must be checked by ear.
