@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { checkFact, KnowledgeStore, parseMemory, renderKnowledge } from '../src/knowledge.ts';
+import { checkFact, KnowledgeStore, parseMemory, presenceNote, PRIVACY_RULES, renderKnowledge } from '../src/knowledge.ts';
 
 test('rejects empty, too long, duplicate and secret-looking facts', () => {
   const existing = [{ at: '2026-12-14T00:00:00Z', by: 'advisor', category: 'goal' as const, fact: 'Naiim targets Tunisia and Europe first.' }];
@@ -48,4 +48,10 @@ test('long knowledge keeps the newest learned facts', () => {
   const text = renderKnowledge(docs, [{ at: '2026-12-14T00:00:00Z', by: 'scout', category: 'opportunity', fact: 'Newest fact.' }]);
   assert.ok(text.length < 121_000);
   assert.match(text, /Newest fact\./);
+});
+
+test('privacy rules cover paused projects and react to guests', () => {
+  assert.match(PRIVACY_RULES, /paused/);
+  assert.match(presenceNote(2), /2 guest\(s\).*off limits/);
+  assert.match(presenceNote(0), /alone/);
 });

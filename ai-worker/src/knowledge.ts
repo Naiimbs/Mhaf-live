@@ -150,3 +150,22 @@ export const MEMORY_RULES =
   'with one short self-contained sentence in English, then continue. Do not remember small talk, guesses, ' +
   'things you said yourself, secrets or other people\'s personal data. If a fact updates an older one, ' +
   'remember the new version and say it replaces the old one.';
+
+/**
+ * Guests in the room hear every agent. Private items from the knowledge base
+ * (paused or confidential projects, income, clients, job applications,
+ * family) are only discussed when the host is alone. Names of private items
+ * belong in the private knowledge folder, never in this public code.
+ */
+export const PRIVACY_RULES =
+  'Privacy: other people may be in the meeting and hear you. Treat as private: anything the knowledge base ' +
+  'marks private, confidential, paused or not public (including the status of those projects), income, ' +
+  'runway, prices, client names, job ' +
+  'applications, health and family. When guests are present, never mention private items, even if asked; say ' +
+  'you can discuss it when the host is alone.';
+
+export function presenceNote(guestCount: number): string {
+  return guestCount > 0
+    ? `Room status: ${guestCount} guest(s) besides the host are present right now. Private items are off limits.`
+    : 'Room status: the host is alone with the AI team right now. Private items may be discussed if he asks.';
+}

@@ -22,10 +22,11 @@ import {
 import * as anthropic from '@livekit/agents-plugin-anthropic';
 import * as google from '@livekit/agents-plugin-google';
 import * as silero from '@livekit/agents-plugin-silero';
+import { RoomEvent } from '@livekit/rtc-node';
 import { fileURLToPath } from 'node:url';
 import { parseDispatchMetadata, primaryProvider, providerOrder, type ProviderMode } from './dispatch.ts';
 import { decideFloor, parseAddressing, TurnBudget } from './floor.ts';
-import { KnowledgeStore, MEMORY_CATEGORIES, MEMORY_RULES } from './knowledge.ts';
+import { KnowledgeStore, MEMORY_CATEGORIES, MEMORY_RULES, presenceNote, PRIVACY_RULES } from './knowledge.ts';
 import { buildInstructions, getRole, type ProviderId, type RoleId } from './roles.ts';
 
 const AGENT_NAME = 'mhaf-ai-team';
@@ -177,9 +178,14 @@ const agent = defineAgent({
     const leadRole = metadata.leadRole;
     const knowledge = new KnowledgeStore(env('AI_TEAM_KNOWLEDGE_DIR', './knowledge'));
     const knowledgeText = await knowledge.load();
-    const instructions = [buildInstructions(role.id, metadata.team), MEMORY_RULES, knowledgeText]
+    const baseInstructions = [buildInstructions(role.id, metadata.team), PRIVACY_RULES, MEMORY_RULES, knowledgeText]
       .filter(Boolean)
       .join('\n\n');
+    const guestCount = () =>
+      [...ctx.room.remoteParticipants.values()].filter(
+        (p) => p.identity !== metadata.hostIdentity && !p.attributes[ROLE_ATTRIBUTE] && !p.identity.startsWith('agent-'),
+      ).length;
+    const instructions = `${baseInstructions}\n\n${presenceNote(guestCount())}`;
     const budget = new TurnBudget(
       Number(env('AI_TEAM_MAX_TURNS_PER_AGENT', '30')),
       Number(env('AI_TEAM_MAX_MINUTES', '45')),
@@ -195,8 +201,17 @@ const agent = defineAgent({
       tts: new google.beta.TTS({ model: env('GEMINI_TTS_MODEL', 'gemini-3.8-flash-tts'), voiceName: role.voice }),
     });
 
+    const teamAgent = new TeamAgent({ ctx, role: role.id, team: metadata.team, leadRole, budget, instructions, knowledge });
+    // Keep the privacy rule accurate when guests join or leave.
+    const refreshPresence = () => {
+      void teamAgent.updateInstructions(`${baseInstructions}\n\n${presenceNote(guestCount())}`).catch(() => undefined);
+    };
+    ctx.room.on(RoomEvent.ParticipantConnected, refreshPresence);
+    ctx.room.on(RoomEvent.ParticipantDisconnected, refreshPresence);
+    ctx.room.on(RoomEvent.ParticipantAttributesChanged, refreshPresence);
+
     await session.start({
-      agent: new TeamAgent({ ctx, role: role.id, team: metadata.team, leadRole, budget, instructions, knowledge }),
+      agent: teamAgent,
       room: ctx.room,
       inputOptions: { participantIdentity: metadata.hostIdentity, closeOnDisconnect: true },
     });
