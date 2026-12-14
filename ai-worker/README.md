@@ -1,63 +1,86 @@
-# MHAF Live — Gemini Live Worker (Proof of Concept)
+# MHAF Live — AI Team worker
 
-This is a separately deployable LiveKit Agents worker. It does not run inside
-Next.js request handlers and does not change existing booking or meeting flows.
+A separately deployable LiveKit Agents worker that adds a virtual AI team to a
+MHAF Live meeting. It does not run inside Next.js and changes nothing in
+normal meetings: agents only join when the host presses **Add AI Team**.
 
-## Requirements
+## The team
 
-- Node.js 24 or later
-- A LiveKit project with server-side API credentials
-- A Google AI Studio API key with Gemini API access
+| Agent | Role | Voice | Default LLM in `rotate` mode |
+|---|---|---|---|
+| Nour | Researcher | Kore | Gemini (fallback Claude) |
+| Yasmine | UX/UI Designer | Aoede | Claude (fallback Gemini) |
+| Karim | Developer | Charon | Gemini (fallback Claude) |
+
+Each agent is its own LiveKit participant (`kind=agent`, attribute
+`mhaf.ai.role`). Pipeline per agent: Gemini STT → Gemini or Claude LLM →
+Gemini TTS. If the primary provider errors or times out (8 s), LiveKit's
+`llm.FallbackAdapter` switches to the other one automatically.
+
+## Who speaks (floor control, `src/floor.ts`)
+
+- Agents listen **only to the host** (exact identity), never to guests or to
+  each other, so agent-to-agent loops are impossible.
+- Name an agent ("Karim, …", "يا نور …", "Yasmine, …") → only that agent answers.
+- Address the team ("Team…", "يا جماعة…", "l'équipe…") → roundtable, one agent
+  at a time in order Nour → Yasmine → Karim.
+- Name nobody → only the lead agent answers (`AI_TEAM_LEAD_ROLE`).
+- Each agent has a budget (`AI_TEAM_MAX_TURNS_PER_AGENT`, `AI_TEAM_MAX_MINUTES`)
+  and leaves the room when it is used up.
+
+## How it is started
+
+1. Host presses **Add AI Team** in the room (visible only when the server sets
+   `AI_TEAM_ENABLED=true`).
+2. `POST /api/meetings/[uid]/ai-team` checks the signed-in host owns the open
+   meeting, then creates one LiveKit agent dispatch per role for agent name
+   `mhaf-ai-team`, with metadata `{ role, hostIdentity, team, provider? }`.
+3. This worker receives the jobs and joins. **Remove AI Team** calls `DELETE`
+   on the same route, which cancels the dispatches and removes the agents.
 
 ## Local setup
 
 ```bash
-cp .env.example .env
-# Fill in the values in .env locally. Never commit this file.
+cp .env.example .env   # fill in locally, never commit
 npm install
+npm test               # floor control, budget, provider rotation, contract
+npm run typecheck
 npm run dev
 ```
 
-The worker validates all required environment variables before starting a
-session. The Google key is read only from `GOOGLE_API_KEY`; it is never sent
-to the browser or written to the repository.
+Node.js 24 is required to run the worker (it runs TypeScript directly).
 
-## Runtime configuration
+## Environment
 
 | Variable | Required | Default |
 |---|---:|---|
-| `LIVEKIT_URL` | Yes | — |
-| `LIVEKIT_API_KEY` | Yes | — |
-| `LIVEKIT_API_SECRET` | Yes | — |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Yes | — |
 | `GOOGLE_API_KEY` | Yes | — |
-| `GEMINI_LIVE_MODEL` | No | `gemini-3.8-live` |
-| `GEMINI_VOICE` | No | `Puck` |
+| `ANTHROPIC_API_KEY` | No | Gemini-only team without it |
+| `AI_LLM_PROVIDER` | No | `rotate` (`gemini`, `claude`) |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash` |
+| `CLAUDE_MODEL` | No | `claude-opus-5-5` |
+| `GEMINI_STT_MODEL` | No | `gemini-3.5-transcribe-live` |
+| `GEMINI_TTS_MODEL` | No | `gemini-3.8-flash-tts` |
+| `AI_TEAM_LEAD_ROLE` | No | `researcher` |
+| `AI_TEAM_MAX_TURNS_PER_AGENT` | No | `30` |
+| `AI_TEAM_MAX_MINUTES` | No | `45` |
 
-Configure these values in the worker's own secret/environment settings when
-deploying. Do not add them to the Next.js public environment or GitHub.
+Keys live only in the worker's secret environment, never in the Next.js app
+or the browser.
 
-## Current scope
+## Deploy
 
-- One Gemini Live voice participant named by the worker as `mhaf-ai-assistant`.
-- The worker accepts jobs dispatched to the `mhaf-ai-assistant` agent name.
-- No automatic dispatch from the Next.js application is enabled yet.
-- No transcript persistence, recording, summaries, action tools, multi-agent
-  orchestration, avatar video, or production deployment is included.
-- Existing MHAF Live rooms remain unchanged unless an AI worker job is
-  explicitly dispatched to a room.
+```bash
+docker build -f ai-worker/Dockerfile -t mhaf-ai-worker .
+docker run --env-file ai-worker/.env mhaf-ai-worker
+```
 
-## Next integration gates
+## Not done yet
 
-1. Configure LiveKit and Gemini secrets in a non-production worker environment.
-2. Start this worker and dispatch it to a dedicated test room.
-3. Verify join/leave, audio input/output, interruption, reconnect and shutdown.
-4. Validate Tunisian Arabic, MSA, French and English quality and latency.
-5. Only then add authenticated host-only dispatch controls to the MHAF Live UI.
-
-## Troubleshooting
-
-- Missing environment variable errors mean the worker has not received one of
-  the required server-side secrets.
-- A worker that starts but never joins a room is waiting for a LiveKit job;
-  starting the worker alone does not add it to every room.
-- Do not solve credential errors by hardcoding keys into this repository.
+- Not tested against a live LiveKit room or real Gemini/Claude keys.
+- Agents do not hear each other's answers yet (each only has the host's turns
+  and its own replies in context).
+- No transcript storage, summaries or avatars. Storing anything needs the
+  consent and retention rules in `docs/ai-team-architecture.md` first.
+- Tunisian Derja quality of STT/TTS must be checked by ear.

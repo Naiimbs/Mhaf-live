@@ -26,6 +26,7 @@ interface ConnectionData {
   roomName: string;
   isHost: boolean;
   participantName: string;
+  aiTeamEnabled: boolean;
 }
 
 export function RoomContainer({
@@ -83,6 +84,7 @@ export function RoomContainer({
         roomName: data.roomName,
         isHost: data.isHost,
         participantName: data.participantName,
+        aiTeamEnabled: Boolean(data.aiTeamEnabled),
       });
 
       setStage("active");
@@ -147,6 +149,7 @@ export function RoomContainer({
         roomName={connectionData.roomName}
         displayName={connectionData.participantName}
         isHost={connectionData.isHost}
+        aiTeamEnabled={connectionData.aiTeamEnabled}
         expectedInviteeName={isHostUser ? attendeeName || undefined : undefined}
         initialAudioEnabled={mediaPreferences.audioEnabled}
         initialVideoEnabled={mediaPreferences.videoEnabled}

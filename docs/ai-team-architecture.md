@@ -1,6 +1,8 @@
 # MHAF Live — AI Team Architecture
 
-**Status:** Architecture plus an isolated Gemini Live worker proof of concept. The worker is not yet connected to host UI dispatch or production deployment.
+**Status (2026-12-14):** 3-agent AI Team (Researcher, UX/UI Designer, Developer) implemented behind `AI_TEAM_ENABLED`: worker with floor control and Gemini/Claude rotation with automatic fallback, host-only dispatch API, room UI button, AI badges and an in-room AI indicator. Unit-tested and build-checked; not yet tested in a live LiveKit room or deployed. See `ai-worker/README.md`.
+
+**Product decision (2026-12-14):** start directly with the 3-agent team, not a single agent. Agents use a pipeline (STT → LLM → TTS) instead of Gemini Live realtime so Gemini and Claude can be swapped per agent and turns can be gated.
 **Product decision:** Hybrid. Keep MHAF Live as the existing meeting platform and add AI Team as an opt-in workspace within it.
 **Primary domain:** `meet.naiimbsili.com`
 **Primary AI runtime provider:** Google Gemini (Gemini Live API), behind a provider-neutral server-side interface.
