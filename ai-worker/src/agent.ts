@@ -25,7 +25,8 @@ import * as silero from '@livekit/agents-plugin-silero';
 import { fileURLToPath } from 'node:url';
 import { parseDispatchMetadata, primaryProvider, providerOrder, type ProviderMode } from './dispatch.ts';
 import { decideFloor, parseAddressing, TurnBudget } from './floor.ts';
-import { getRole, type ProviderId, type RoleId } from './roles.ts';
+import { KnowledgeStore, MEMORY_CATEGORIES, MEMORY_RULES } from './knowledge.ts';
+import { buildInstructions, getRole, type ProviderId, type RoleId } from './roles.ts';
 
 const AGENT_NAME = 'mhaf-ai-team';
 const ROLE_ATTRIBUTE = 'mhaf.ai.role';
@@ -116,8 +117,30 @@ class TeamAgent extends voice.Agent {
   private readonly opts: TeamAgentOptions;
   private leaving = false;
 
-  constructor(opts: TeamAgentOptions) {
-    super({ instructions: opts.instructions });
+  constructor(opts: TeamAgentOptions & { knowledge: KnowledgeStore }) {
+    const { knowledge, role } = opts;
+    super({
+      instructions: opts.instructions,
+      tools: {
+        remember: llm.tool({
+          description:
+            'Save one new durable fact about the host (Naiim) to long-term memory, shared with the whole AI team for future meetings.',
+          parameters: {
+            type: 'object',
+            properties: {
+              fact: { type: 'string', description: 'One short, self-contained sentence in English.' },
+              category: { type: 'string', enum: [...MEMORY_CATEGORIES] },
+            },
+            required: ['fact', 'category'],
+            additionalProperties: false,
+          },
+          execute: async (args: { fact?: unknown; category?: unknown }) => {
+            const result = await knowledge.remember(args.fact, args.category, role);
+            return result.ok ? 'Saved to long-term memory.' : `Not saved: ${result.reason}.`;
+          },
+        }),
+      },
+    });
     this.opts = opts;
   }
 
@@ -151,7 +174,12 @@ const agent = defineAgent({
     const role = getRole(metadata.role)!;
     const mode = metadata.provider ?? providerModeFromEnv();
     const primary = primaryProvider(mode, role.order);
-    const leadRole = metadata.leadRole === undefined ? (getRole(env('AI_TEAM_LEAD_ROLE', 'researcher'))?.id ?? null) : metadata.leadRole;
+    const leadRole = metadata.leadRole;
+    const knowledge = new KnowledgeStore(env('AI_TEAM_KNOWLEDGE_DIR', './knowledge'));
+    const knowledgeText = await knowledge.load();
+    const instructions = [buildInstructions(role.id, metadata.team), MEMORY_RULES, knowledgeText]
+      .filter(Boolean)
+      .join('\n\n');
     const budget = new TurnBudget(
       Number(env('AI_TEAM_MAX_TURNS_PER_AGENT', '30')),
       Number(env('AI_TEAM_MAX_MINUTES', '45')),
@@ -168,7 +196,7 @@ const agent = defineAgent({
     });
 
     await session.start({
-      agent: new TeamAgent({ ctx, role: role.id, team: metadata.team, leadRole, budget, instructions: role.instructions }),
+      agent: new TeamAgent({ ctx, role: role.id, team: metadata.team, leadRole, budget, instructions, knowledge }),
       room: ctx.room,
       inputOptions: { participantIdentity: metadata.hostIdentity, closeOnDisconnect: true },
     });

@@ -5,8 +5,16 @@
  */
 
 export const AI_TEAM_AGENT_NAME = "mhaf-ai-team";
-export const AI_TEAM_ROLES = ["researcher", "designer", "developer"] as const;
+/** Same ids and order as ai-worker/src/roles.ts. */
+export const AI_TEAM_ROLES = ["advisor", "researcher", "designer", "developer", "brand", "talent", "scout"] as const;
 export type AiTeamRole = (typeof AI_TEAM_ROLES)[number];
+export type AiTeamPreset = "product" | "personal" | "all";
+
+export const AI_TEAM_PRESETS: Record<AiTeamPreset, AiTeamRole[]> = {
+  product: ["researcher", "designer", "developer"],
+  personal: ["advisor", "brand", "talent", "scout"],
+  all: [...AI_TEAM_ROLES],
+};
 export type AiTeamProvider = "gemini" | "claude" | "rotate";
 
 type Env = Record<string, string | undefined>;
@@ -47,7 +55,13 @@ export function parseAiTeamRequest(body: unknown, hostId: string): AiTeamRequest
     return { ok: false, error: "hostIdentity must be your own host participant identity." };
   }
 
-  let roles: AiTeamRole[] = [...AI_TEAM_ROLES];
+  let roles: AiTeamRole[] = AI_TEAM_PRESETS.personal;
+  if (data.team !== undefined) {
+    if (data.team !== "product" && data.team !== "personal" && data.team !== "all") {
+      return { ok: false, error: "team must be product, personal or all." };
+    }
+    roles = AI_TEAM_PRESETS[data.team];
+  }
   if (data.roles !== undefined) {
     if (!Array.isArray(data.roles) || data.roles.length === 0) {
       return { ok: false, error: "roles must be a non-empty list." };

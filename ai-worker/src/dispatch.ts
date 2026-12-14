@@ -1,5 +1,5 @@
 /** Parsing and validation of the dispatch metadata sent by MHAF Live. */
-import { getRole, type ProviderId, type RoleId } from './roles.ts';
+import { defaultLeadRole, getRole, type ProviderId, type RoleId } from './roles.ts';
 
 export type ProviderMode = ProviderId | 'rotate';
 
@@ -10,7 +10,8 @@ export interface DispatchMetadata {
   /** Roles dispatched into this room (used for roundtable ordering). */
   team: RoleId[];
   provider?: ProviderMode;
-  leadRole?: RoleId | null;
+  /** Who answers when nobody is named; null = nobody. */
+  leadRole: RoleId | null;
 }
 
 export function parseDispatchMetadata(raw: string | undefined): DispatchMetadata {
@@ -33,9 +34,13 @@ export function parseDispatchMetadata(raw: string | undefined): DispatchMetadata
     data.provider === 'gemini' || data.provider === 'claude' || data.provider === 'rotate'
       ? data.provider
       : undefined;
-  const leadRole =
-    data.leadRole === null ? null : typeof data.leadRole === 'string' ? getRole(data.leadRole)?.id : undefined;
-  return { role: role.id, hostIdentity: data.hostIdentity, team: team.includes(role.id) ? team : [...team, role.id], provider, leadRole };
+  const fullTeam = team.includes(role.id) ? team : [...team, role.id];
+  let leadRole: RoleId | null = defaultLeadRole(fullTeam);
+  if (data.leadRole === null) leadRole = null;
+  else if (typeof data.leadRole === 'string' && getRole(data.leadRole) && fullTeam.includes(data.leadRole as RoleId)) {
+    leadRole = data.leadRole as RoleId;
+  }
+  return { role: role.id, hostIdentity: data.hostIdentity, team: fullTeam, provider, leadRole };
 }
 
 /**

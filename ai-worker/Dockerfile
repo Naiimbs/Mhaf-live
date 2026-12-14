@@ -7,5 +7,8 @@ ENV NODE_ENV=production
 COPY ai-worker/package.json ai-worker/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY ai-worker/src ./src
+ENV AI_TEAM_KNOWLEDGE_DIR=/data/knowledge
+RUN mkdir -p /data/knowledge && chown -R node:node /data
+VOLUME ["/data/knowledge"]
 USER node
 CMD ["node", "src/agent.ts", "start"]

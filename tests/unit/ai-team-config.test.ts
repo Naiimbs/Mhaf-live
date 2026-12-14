@@ -18,10 +18,10 @@ test("converts LiveKit room URLs to API URLs", () => {
   assert.equal(toLiveKitApiUrl("ws://127.0.0.1:7880"), "http://127.0.0.1:7880");
 });
 
-test("defaults to the full team and validates the host identity", () => {
+test("defaults to the personal team and validates the host identity", () => {
   const ok = parseAiTeamRequest({ hostIdentity: "host_h1_abc-123" }, "h1");
   assert.equal(ok.ok, true);
-  if (ok.ok) assert.deepEqual(ok.request.roles, ["researcher", "designer", "developer"]);
+  if (ok.ok) assert.deepEqual(ok.request.roles, ["advisor", "brand", "talent", "scout"]);
 
   assert.equal(parseAiTeamRequest({ hostIdentity: "host_h2_abc" }, "h1").ok, false);
   assert.equal(parseAiTeamRequest({ hostIdentity: "attendee_abc" }, "h1").ok, false);
@@ -50,4 +50,12 @@ test("dispatch metadata matches the worker contract", () => {
     team: ["researcher", "designer"],
     provider: "rotate",
   });
+});
+
+test("team presets", () => {
+  const product = parseAiTeamRequest({ hostIdentity: "host_h1_x", team: "product" }, "h1");
+  assert.equal(product.ok && product.request.roles.join(","), "researcher,designer,developer");
+  const all = parseAiTeamRequest({ hostIdentity: "host_h1_x", team: "all" }, "h1");
+  assert.equal(all.ok && all.request.roles.length, 7);
+  assert.equal(parseAiTeamRequest({ hostIdentity: "host_h1_x", team: "sales" }, "h1").ok, false);
 });

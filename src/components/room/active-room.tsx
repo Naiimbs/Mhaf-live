@@ -612,6 +612,7 @@ export function ActiveRoom({
   const [isLocked, setIsLocked] = React.useState(false);
   const [aiTeamBusy, setAiTeamBusy] = React.useState(false);
   const [aiTeamError, setAiTeamError] = React.useState<string | null>(null);
+  const [aiTeamPreset, setAiTeamPreset] = React.useState<"personal" | "product" | "all">("personal");
   const aiParticipants = remoteParticipants.filter(
     (p) => p.isAgent || Boolean(p.attributes?.["mhaf.ai.role"])
   );
@@ -1107,7 +1108,7 @@ export function ActiveRoom({
       const res = await fetch(`/api/meetings/${encodeURIComponent(roomName)}/ai-team`, {
         method: aiTeamActive ? "DELETE" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: aiTeamActive ? undefined : JSON.stringify({ hostIdentity: localIdentity }),
+        body: aiTeamActive ? undefined : JSON.stringify({ hostIdentity: localIdentity, team: aiTeamPreset }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -1693,6 +1694,19 @@ export function ActiveRoom({
       <footer className="h-18 border-t border-zinc-800 bg-zinc-900 px-4 py-3 flex items-center justify-between shrink-0">
         {/* Host Moderation Controls */}
         <div className="flex items-center gap-2">
+          {isHost && aiTeamEnabled && !aiTeamActive && (
+            <select
+              value={aiTeamPreset}
+              onChange={(e) => setAiTeamPreset(e.target.value as "personal" | "product" | "all")}
+              disabled={aiTeamBusy}
+              aria-label={isFr ? "Choisir l'équipe IA" : "Choose AI team"}
+              className="h-9 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="personal">{isFr ? "Mon équipe (4)" : "My team (4)"}</option>
+              <option value="product">{isFr ? "Équipe produit (3)" : "Product team (3)"}</option>
+              <option value="all">{isFr ? "Tous (7)" : "Everyone (7)"}</option>
+            </select>
+          )}
           {isHost && aiTeamEnabled && (
             <Button
               variant="outline"
@@ -1700,7 +1714,14 @@ export function ActiveRoom({
               onClick={toggleAiTeam}
               disabled={aiTeamBusy}
               aria-pressed={aiTeamActive}
-              title={aiTeamError || (isFr ? "Nour (recherche), Yasmine (UX/UI), Karim (dev)" : "Nour (research), Yasmine (UX/UI), Karim (dev)")}
+              title={
+                aiTeamError ||
+                (aiTeamPreset === "product"
+                  ? "Nour (research), Yasmine (UX/UI), Karim (dev)"
+                  : aiTeamPreset === "personal"
+                  ? "Amine (advisor), Lina (brand), Hédi (talent manager), Rim (opportunities)"
+                  : "Amine, Nour, Yasmine, Karim, Lina, Hédi, Rim")
+              }
               className={`h-9 text-xs gap-1.5 border-zinc-700 ${
                 aiTeamActive ? "bg-violet-600/20 text-violet-300 border-violet-500/40" : "text-zinc-300"
               } ${aiTeamError ? "border-red-500/60" : ""}`}
