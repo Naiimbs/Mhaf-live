@@ -2,6 +2,12 @@ name: Deploy MHAF Live
 
 on:
   workflow_dispatch:
+    inputs:
+      deep_clean:
+        description: "Also remove Docker build cache and dangling (untagged, unused) images on the VPS to free disk. Running containers are not affected."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -115,12 +121,13 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
+          DEEP_CLEAN: ${{ inputs.deep_clean }}
         run: |
           set -eu
           PORT="${VPS_PORT:-22}"
           ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
             -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" "bash -s" <<'REMOTE'
+            "$VPS_USER@$VPS_HOST" "DEEP_CLEAN='${DEEP_CLEAN:-false}' bash -s" <<'REMOTE'
           set -u
           echo "Disk before cleanup:"
           df -h / | tail -n 1
@@ -137,6 +144,11 @@ jobs:
             done
           done
           echo "Removed $REMOVED unused MHAF image(s)."
+          if [ "${DEEP_CLEAN:-false}" = "true" ]; then
+            echo "Deep clean requested: removing Docker build cache and dangling images (running containers are not affected)..."
+            docker builder prune -f >/dev/null 2>&1 || true
+            docker image prune -f >/dev/null 2>&1 || true
+          fi
           echo "Disk after cleanup:"
           df -h / | tail -n 1
           REMOTE
@@ -602,4 +614,32 @@ jobs:
           fi
           docker logs --tail 20 "$AI_CONTAINER" 2>&1 | grep -v -iE 'key|secret|token' || true
           echo "AI Team worker is running."
+          REMOTE
+
+      # Keep only the images the running containers use, so the next deploy
+      # starts with as much free disk as possible. MHAF images only.
+      - name: Free disk space after deploy (old MHAF images only)
+        if: always()
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -eu
+          test -f ~/.ssh/id_ed25519 || { echo "SSH was not configured; nothing to clean."; exit 0; }
+          PORT="${VPS_PORT:-22}"
+          ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "bash -s" <<'REMOTE'
+          set -u
+          USED_IDS="$(docker ps -a --format '{{.Image}}' | xargs -r docker image inspect --format '{{.Id}}' 2>/dev/null | sort -u)"
+          REMOVED=0
+          for REPO in ghcr.io/naiimbs/mhaf-live ghcr.io/naiimbs/mhaf-ai-worker; do
+            for ID in $(docker images --no-trunc --format '{{.ID}}' "$REPO" | sort -u); do
+              printf '%s\n' "$USED_IDS" | grep -qx "$ID" && continue
+              docker image rm "$ID" >/dev/null 2>&1 && REMOVED=$((REMOVED + 1))
+            done
+          done
+          echo "Removed $REMOVED unused MHAF image(s) after deploy."
+          df -h / | tail -n 1
           REMOTE
