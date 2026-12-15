@@ -13,7 +13,10 @@ import {
   MeetingSource,
   AuditLog,
   BookingChangeRequest,
+  WidgetSite,
+  WidgetBlockedOrigin,
 } from "./types";
+import { sameWebsite } from "../embed/widget-sites";
 import { getBookingConflictRange, hasScheduledMeetingConflict } from "../scheduling/conflicts";
 import { getDueBookingReminderOffsets, type BookingReminderOffset } from "../scheduling/reminders";
 
@@ -28,6 +31,8 @@ interface DatabaseSchema {
   meetings: Meeting[];
   auditLogs: AuditLog[];
   processedLiveKitWebhookEvents: string[];
+  widgetSites: WidgetSite[];
+  widgetBlockedOrigins: WidgetBlockedOrigin[];
 }
 
 const DATA_DIR = process.env.MHAF_DATA_DIR?.trim() || path.join(process.cwd(), "data");
@@ -137,6 +142,16 @@ class DatabaseStore {
           processedLiveKitWebhookEvents: Array.isArray(parsed.processedLiveKitWebhookEvents)
             ? parsed.processedLiveKitWebhookEvents.filter((id: unknown): id is string => typeof id === "string")
             : [],
+          widgetSites: (parsed.widgetSites || []).map((w: any) => ({
+            ...w,
+            createdAt: new Date(w.createdAt),
+            updatedAt: new Date(w.updatedAt),
+            lastSeenAt: w.lastSeenAt ? new Date(w.lastSeenAt) : null,
+          })),
+          widgetBlockedOrigins: (parsed.widgetBlockedOrigins || []).map((w: any) => ({
+            ...w,
+            lastSeenAt: new Date(w.lastSeenAt),
+          })),
         };
       }
     } catch (err) {
@@ -154,6 +169,8 @@ class DatabaseStore {
       meetings: [],
       auditLogs: [],
       processedLiveKitWebhookEvents: [],
+      widgetSites: [],
+      widgetBlockedOrigins: [],
     };
   }
 
@@ -850,6 +867,102 @@ class DatabaseStore {
       else if (reminder === 15) booking.reminder15SentAt = new Date();
       else booking.reminder5SentAt = new Date();
       booking.updatedAt = new Date();
+      this.persist();
+    });
+  }
+
+  // ---------------------------------------------------------------- booking widget websites
+
+  async getWidgetSites(hostId: string): Promise<WidgetSite[]> {
+    return this.data.widgetSites
+      .filter((site) => site.hostId === hostId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
+  async getWidgetBlockedOrigins(hostId: string): Promise<WidgetBlockedOrigin[]> {
+    return this.data.widgetBlockedOrigins
+      .filter((item) => item.hostId === hostId)
+      .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
+  }
+
+  async addWidgetSite(params: { hostId: string; origin: string; label: string | null; limit: number }): Promise<WidgetSite> {
+    return globalLock.acquire(async () => {
+      const mine = this.data.widgetSites.filter((site) => site.hostId === params.hostId);
+      if (mine.some((site) => sameWebsite(site.origin, params.origin))) throw new Error("WIDGET_SITE_EXISTS");
+      if (mine.length >= params.limit) throw new Error("WIDGET_SITE_LIMIT");
+      const now = new Date();
+      const site: WidgetSite = {
+        id: randomUUID(),
+        hostId: params.hostId,
+        origin: params.origin,
+        label: params.label,
+        createdAt: now,
+        updatedAt: now,
+        lastSeenAt: null,
+      };
+      this.data.widgetSites.push(site);
+      this.data.widgetBlockedOrigins = this.data.widgetBlockedOrigins.filter(
+        (item) => !(item.hostId === params.hostId && sameWebsite(item.origin, params.origin)),
+      );
+      this.persist();
+      return site;
+    });
+  }
+
+  async updateWidgetSite(params: { id: string; hostId: string; origin: string; label: string | null }): Promise<WidgetSite> {
+    return globalLock.acquire(async () => {
+      const site = this.data.widgetSites.find((item) => item.id === params.id && item.hostId === params.hostId);
+      if (!site) throw new Error("WIDGET_SITE_NOT_FOUND");
+      const clash = this.data.widgetSites.some(
+        (item) => item.hostId === params.hostId && item.id !== params.id && sameWebsite(item.origin, params.origin),
+      );
+      if (clash) throw new Error("WIDGET_SITE_EXISTS");
+      if (!sameWebsite(site.origin, params.origin)) site.lastSeenAt = null;
+      site.origin = params.origin;
+      site.label = params.label;
+      site.updatedAt = new Date();
+      this.persist();
+      return site;
+    });
+  }
+
+  async deleteWidgetSite(id: string, hostId: string): Promise<boolean> {
+    return globalLock.acquire(async () => {
+      const before = this.data.widgetSites.length;
+      this.data.widgetSites = this.data.widgetSites.filter((item) => !(item.id === id && item.hostId === hostId));
+      if (this.data.widgetSites.length === before) return false;
+      this.persist();
+      return true;
+    });
+  }
+
+  /**
+   * Remember where the widget was really shown (or refused). Writes at most
+   * once per 10 minutes per site so busy pages do not rewrite the file.
+   */
+  async recordWidgetFrame(hostId: string, origin: string, allowed: boolean, now = new Date()): Promise<void> {
+    const THROTTLE_MS = 10 * 60_000;
+    return globalLock.acquire(async () => {
+      if (allowed) {
+        const site = this.data.widgetSites.find((item) => item.hostId === hostId && sameWebsite(item.origin, origin));
+        if (!site || (site.lastSeenAt && now.getTime() - site.lastSeenAt.getTime() < THROTTLE_MS)) return;
+        site.lastSeenAt = now;
+      } else {
+        const existing = this.data.widgetBlockedOrigins.find((item) => item.hostId === hostId && sameWebsite(item.origin, origin));
+        if (existing) {
+          if (now.getTime() - existing.lastSeenAt.getTime() < THROTTLE_MS) return;
+          existing.count += 1;
+          existing.lastSeenAt = now;
+        } else {
+          this.data.widgetBlockedOrigins.push({ hostId, origin, count: 1, lastSeenAt: now });
+          // Keep only the 10 most recent refused websites per host.
+          const mine = this.data.widgetBlockedOrigins
+            .filter((item) => item.hostId === hostId)
+            .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
+          const drop = new Set(mine.slice(10));
+          this.data.widgetBlockedOrigins = this.data.widgetBlockedOrigins.filter((item) => !drop.has(item));
+        }
+      }
       this.persist();
     });
   }

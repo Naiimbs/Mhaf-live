@@ -43,10 +43,24 @@ Emails are sent in French or English; Arabic visitors get French emails.
 
 ## Which websites may show it
 
-Any https website (decision 2026-12-15, like Calendly). `/book/*` sends
-`Content-Security-Policy: frame-ancestors 'self' https: http://localhost:* http://127.0.0.1:*`,
-so plain http sites cannot frame it. The booking pages need no login and
-perform no host action.
+Each host lists their websites in **Dashboard → Website widget → My websites**
+(add, edit, remove). The free plan allows **2 websites**; the Pro plan (20) is
+not sold yet: `User.plan` is `"free"` unless set to `"pro"` in the data, and the
+dashboard shows a "See plans" card at the limit. `naiimbsili.com` and
+`www.naiimbsili.com` count as one website.
+
+How it is enforced: the browser only lets https sites frame `/book/*`
+(`frame-ancestors 'self' https: http://localhost:* http://127.0.0.1:*`). When the
+booking page is loaded as an iframe (`Sec-Fetch-Dest: iframe`), the server reads
+the `Referer` (the embedding site's origin, sent by the widget's
+`referrerpolicy`) and shows the form only for listed sites within the plan.
+Any other site gets a "Book on mhaf meet" link that opens the booking page in a
+new tab, so no visitor loses the booking. Direct visits are never affected.
+This is a plan limit, not a security boundary.
+
+The dashboard also shows, per website, when the widget was last really shown
+there ("Installed, last seen …" or "Not detected yet"), and the websites that
+tried to show it without being listed, with a one-click "Allow".
 
 ## Reminders
 

@@ -8,6 +8,8 @@ export interface User {
   passwordHash: string;
   role: UserRole;
   timezone: string; // IANA timezone e.g. "UTC", "Africa/Tunis", "Europe/Paris"
+  /** Booking widget plan; missing = free (2 websites). */
+  plan?: "free" | "pro";
   createdAt: Date;
   updatedAt: Date;
 }
@@ -126,4 +128,24 @@ export interface AuditLog {
   ipAddress: string | null;
   userAgent: string | null;
   timestamp: Date;
+}
+
+/** A website a host allows to show their booking widget. */
+export interface WidgetSite {
+  id: string;
+  hostId: string;
+  origin: string; // https://example.com
+  label: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  /** Last time the widget was really shown on this site (null = never seen yet). */
+  lastSeenAt: Date | null;
+}
+
+/** A website that tried to show a host's widget without being on the list. */
+export interface WidgetBlockedOrigin {
+  hostId: string;
+  origin: string;
+  count: number;
+  lastSeenAt: Date;
 }
