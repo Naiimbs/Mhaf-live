@@ -121,3 +121,11 @@ test('instructions name the teammates and the host', () => {
   assert.doesNotMatch(text, /Karim/);
   assert.match(text, /Naiim/);
 });
+
+test('tile names in MHAF Live match the worker role names (contract with src/lib/ai-team/config.ts)', async () => {
+  const { AI_TEAM_PROFILES } = await import('../../src/lib/ai-team/config.ts');
+  const { getRole } = await import('../src/roles.ts');
+  for (const [roleId, profile] of Object.entries(AI_TEAM_PROFILES)) {
+    assert.equal(getRole(roleId as never)?.name, (profile as { name: string }).name, roleId);
+  }
+});

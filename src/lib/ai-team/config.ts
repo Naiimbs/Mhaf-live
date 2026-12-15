@@ -17,6 +17,28 @@ export const AI_TEAM_PRESETS: Record<AiTeamPreset, AiTeamRole[]> = {
 };
 export type AiTeamProvider = "gemini" | "claude" | "rotate";
 
+/** Name and job title shown on each AI participant tile (same names as ai-worker/src/roles.ts). */
+export const AI_TEAM_PROFILES: Record<AiTeamRole, { name: string; title: { en: string; fr: string } }> = {
+  advisor: { name: "Amine", title: { en: "Advisor & team lead", fr: "Conseiller & chef d'équipe" } },
+  researcher: { name: "Nour", title: { en: "UX Researcher", fr: "Recherche UX" } },
+  designer: { name: "Yasmine", title: { en: "UX/UI Designer", fr: "Designer UX/UI" } },
+  developer: { name: "Karim", title: { en: "Developer", fr: "Développeur" } },
+  brand: { name: "Lina", title: { en: "Brand & Marketing", fr: "Marque & marketing" } },
+  talent: { name: "Hédi", title: { en: "Talent Manager", fr: "Talent manager" } },
+  scout: { name: "Rim", title: { en: "Opportunity Scout", fr: "Veille opportunités" } },
+};
+
+/** Profile of an AI participant from its LiveKit attributes, or null for humans. */
+export function aiProfileFromAttributes(
+  attributes: Record<string, string> | undefined,
+  lang: "en" | "fr" = "en"
+): { name: string; title: string } | null {
+  const role = attributes?.["mhaf.ai.role"];
+  if (!role || !Object.hasOwn(AI_TEAM_PROFILES, role)) return null;
+  const profile = AI_TEAM_PROFILES[role as AiTeamRole];
+  return { name: profile.name, title: profile.title[lang] };
+}
+
 type Env = Record<string, string | undefined>;
 
 /** AI Team is opt-in: off unless AI_TEAM_ENABLED=true on the server. */
