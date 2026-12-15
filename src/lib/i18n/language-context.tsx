@@ -29,6 +29,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
+    // 0. An explicit ?lang=fr|en (used by the website booking widget) wins
+    const queryLocale = new URLSearchParams(window.location.search).get("lang");
+
     // 1. Check cookie
     const cookieMatch = document.cookie.match(/NEXT_LOCALE=([^;]+)/);
     const cookieLocale = cookieMatch?.[1] as Locale | undefined;
@@ -39,7 +42,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     // 3. Check browser preference
     const browserLang = navigator.language?.toLowerCase() || "";
     const detected: Locale =
-      cookieLocale === "fr" || cookieLocale === "en"
+      queryLocale === "fr" || queryLocale === "en"
+        ? queryLocale
+        : cookieLocale === "fr" || cookieLocale === "en"
         ? cookieLocale
         : saved === "fr" || saved === "en"
         ? saved

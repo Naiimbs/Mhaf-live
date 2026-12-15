@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { useIsEmbedded } from "@/components/embed-bridge";
 
 interface ConfirmationViewProps {
   booking: {
@@ -28,6 +29,7 @@ interface ConfirmationViewProps {
 
 export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
   const { isFr } = useLanguage();
+  const embedded = useIsEmbedded();
   const start = new Date(booking.startTime);
   const end = new Date(booking.endTime);
   const [activeTz, setActiveTz] = React.useState<string>(() => host?.timezone || "Europe/Paris");
@@ -40,9 +42,9 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="min-h-screen embed-auto-height bg-background text-foreground flex flex-col">
       {/* Top Header */}
-      <header className="border-b border-border bg-card/80 backdrop-blur-md px-4 py-3">
+      <header className="embed-hide border-b border-border bg-card/80 backdrop-blur-md px-4 py-3">
         <div className="container max-w-3xl mx-auto flex items-center justify-between">
           <Link href="/" className="flex items-center" aria-label="meet home">
             <BrandLogo size="small" />
@@ -57,7 +59,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
       </header>
 
       {/* Main Card */}
-      <main className="flex-1 container max-w-3xl mx-auto px-4 py-10 sm:py-16">
+      <main className="embed-tight flex-1 container max-w-3xl mx-auto px-4 py-10 sm:py-16">
         <div className="rounded-3xl border border-border bg-card shadow-sm p-6 sm:p-10 space-y-8">
           {/* Header Status */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-b border-border pb-8">
@@ -186,7 +188,12 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
               </p>
             </div>
             <Button asChild size="default" className="gap-2 shadow-sm shrink-0 font-bold" id="enter-room-btn">
-              <Link href={`/rooms/${booking.uid}`}>
+              <Link
+                href={`/rooms/${booking.uid}`}
+                // Inside the website widget, open the room in a new tab instead of inside the small frame.
+                target={embedded ? "_blank" : undefined}
+                rel={embedded ? "noopener" : undefined}
+              >
                 <Video className="h-4 w-4" />
                 <span>{isFr ? "Entrer dans le salon" : "Enter PreJoin Room"}</span>
               </Link>
@@ -195,7 +202,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
 
           {/* Action buttons */}
           <div className="flex items-center justify-between pt-4 border-t border-border">
-            <Button asChild variant="outline" size="sm" className="gap-1.5 text-xs">
+            <Button asChild variant="outline" size="sm" className="embed-hide gap-1.5 text-xs">
               <Link href="/">
                 <ArrowLeft className="h-3.5 w-3.5" />
                 {isFr ? "Retour à l'accueil" : "Return to Homepage"}

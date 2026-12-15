@@ -20,6 +20,7 @@ import { getLocalDateString } from "@/lib/scheduling/timezone";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { postToEmbedParent } from "@/lib/embed/booking-embed";
 
 interface SlotItem {
   slotId: string;
@@ -184,7 +185,8 @@ export default function PublicBookingPage() {
         throw new Error(data.error || "Booking failed.");
       }
 
-      // Success -> Redirect to confirmation
+      // Success -> Redirect to confirmation (and tell the website widget, if any)
+      postToEmbedParent({ type: "booked" });
       router.push(`/book/confirmation/${data.booking.uid}`);
     } catch (err: any) {
       setGeneralError(err.message || "An unexpected error occurred.");
@@ -194,9 +196,9 @@ export default function PublicBookingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="min-h-screen embed-auto-height bg-background text-foreground flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-border bg-card/80 backdrop-blur-md px-4 py-3">
+      <header className="embed-hide border-b border-border bg-card/80 backdrop-blur-md px-4 py-3">
         <div className="container max-w-5xl mx-auto flex items-center justify-between">
           <Link href="/" className="flex items-center" aria-label="meet home">
             <BrandLogo size="small" />
@@ -211,7 +213,7 @@ export default function PublicBookingPage() {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 container max-w-5xl mx-auto px-4 py-8 sm:py-12">
+      <main className="embed-tight flex-1 container max-w-5xl mx-auto px-4 py-8 sm:py-12">
         <div className="rounded-3xl border border-border bg-card shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[580px]">
           {/* Left Column: Host & Event Context */}
           <div className="p-6 sm:p-8 md:col-span-5 border-b md:border-b-0 md:border-r border-border bg-muted/20 flex flex-col justify-between space-y-6">

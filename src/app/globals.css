@@ -136,3 +136,16 @@
   --input: 240 3.7% 15.9%;
   --ring: 240 4.9% 83.9%;
 }
+
+/* Booking pages shown inside the website widget (public/embed/booking.js) */
+html[data-embed="true"] .embed-hide {
+  display: none !important;
+}
+html[data-embed="true"] body,
+html[data-embed="true"] .embed-auto-height {
+  min-height: 0 !important;
+}
+html[data-embed="true"] .embed-tight {
+  padding-top: 0.75rem !important;
+  padding-bottom: 0.75rem !important;
+}
