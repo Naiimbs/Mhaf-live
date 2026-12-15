@@ -1739,7 +1739,7 @@ export function ActiveRoom({
               onChange={(e) => setAiTeamPreset(e.target.value as "personal" | "product" | "all")}
               disabled={aiTeamBusy}
               aria-label={isFr ? "Choisir l'équipe IA" : "Choose AI team"}
-              className="h-9 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-primary"
+              className="h-9 rounded-md border border-zinc-500 bg-zinc-800 px-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-violet-400"
             >
               <option value="personal">{isFr ? "Mon équipe (4)" : "My team (4)"}</option>
               <option value="product">{isFr ? "Équipe produit (3)" : "Product team (3)"}</option>
@@ -1761,9 +1761,11 @@ export function ActiveRoom({
                   ? "Amine (advisor), Lina (brand), Hédi (talent manager), Rim (opportunities)"
                   : "Amine, Nour, Yasmine, Karim, Lina, Hédi, Rim")
               }
-              className={`h-9 text-xs gap-1.5 border-zinc-700 ${
-                aiTeamActive ? "bg-violet-600/20 text-violet-300 border-violet-500/40" : "text-zinc-300"
-              } ${aiTeamError ? "border-red-500/60" : ""}`}
+              className={`h-9 text-xs font-semibold gap-1.5 focus-visible:ring-2 focus-visible:ring-violet-300 ${
+                aiTeamActive
+                  ? "bg-zinc-800 text-white border-violet-400 hover:bg-zinc-700 hover:text-white"
+                  : "bg-violet-700 text-white border-violet-700 hover:bg-violet-600 hover:text-white"
+              } ${aiTeamError ? "!border-red-400" : ""}`}
             >
               {aiTeamBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}
               <span>
