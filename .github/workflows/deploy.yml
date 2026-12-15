@@ -106,6 +106,41 @@ jobs:
             docker-compose.db.yml \
             "$VPS_USER@$VPS_HOST:/opt/mhaf-live/docker-compose.db.yml"
 
+      # The VPS disk is shared with other services and was 93% full on
+      # 2026-12-15. Free space by removing ONLY old MHAF images (app and AI
+      # worker) that no container uses. Images in use are never removed:
+      # `docker image rm` without -f refuses them. Other services are untouched.
+      - name: Free disk space from old MHAF images on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -eu
+          PORT="${VPS_PORT:-22}"
+          ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "bash -s" <<'REMOTE'
+          set -u
+          echo "Disk before cleanup:"
+          df -h / | tail -n 1
+          USED_IDS="$(docker ps -a --format '{{.Image}}' | xargs -r docker image inspect --format '{{.Id}}' 2>/dev/null | sort -u)"
+          REMOVED=0
+          for REPO in ghcr.io/naiimbs/mhaf-live ghcr.io/naiimbs/mhaf-ai-worker; do
+            for ID in $(docker images --no-trunc --format '{{.ID}}' "$REPO" | sort -u); do
+              if printf '%s\n' "$USED_IDS" | grep -qx "$ID"; then
+                continue
+              fi
+              if docker image rm "$ID" >/dev/null 2>&1; then
+                REMOVED=$((REMOVED + 1))
+              fi
+            done
+          done
+          echo "Removed $REMOVED unused MHAF image(s)."
+          echo "Disk after cleanup:"
+          df -h / | tail -n 1
+          REMOTE
+
       # Phone-friendly AI Team setup: when the GOOGLE_API_KEY repository secret
       # exists, the workflow writes /opt/mhaf-live/ai-worker.env itself (LiveKit
       # values are reused from the app's .env on the VPS, nothing is printed) and
@@ -535,6 +570,13 @@ jobs:
             echo "Note: no knowledge base files (*.md) in $KNOWLEDGE_DIR; agents rely on the Notion memory and learned facts."
           fi
 
+          # The worker is optional: never let it fill the shared disk and put
+          # the app (and its JSON store) at risk.
+          AVAIL_MB="$(df -Pm / | awk 'NR==2 {print $4}')"
+          if [ "${AVAIL_MB:-0}" -lt 2048 ]; then
+            echo "Only ${AVAIL_MB} MB free on the VPS disk; skipping the AI Team worker to protect the app. Free space and run Deploy again."
+            exit 1
+          fi
           docker pull "$AI_IMAGE"
           # The worker runs as the image's non-root 'node' user (UID 1000) and
           # appends learned facts to the knowledge folder.
