@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  AI_TEAM_PROFILES,
+  AI_TEAM_ROLES,
+  aiProfileFromAttributes,
   buildDispatchMetadata,
   isAiTeamEnabled,
   parseAiTeamRequest,
@@ -58,4 +61,23 @@ test("team presets", () => {
   const all = parseAiTeamRequest({ hostIdentity: "host_h1_x", team: "all" }, "h1");
   assert.equal(all.ok && all.request.roles.length, 7);
   assert.equal(parseAiTeamRequest({ hostIdentity: "host_h1_x", team: "sales" }, "h1").ok, false);
+});
+
+test("every AI role has a name and a job title in both languages", () => {
+  for (const role of AI_TEAM_ROLES) {
+    const profile = AI_TEAM_PROFILES[role];
+    assert.ok(profile.name.length > 1, role);
+    assert.ok(profile.title.en.length > 1 && profile.title.fr.length > 1, role);
+  }
+});
+
+test("AI tile profile comes from the role attribute and ignores humans", () => {
+  assert.deepEqual(aiProfileFromAttributes({ "mhaf.ai.role": "brand" }), { name: "Lina", title: "Brand & Marketing" });
+  assert.deepEqual(aiProfileFromAttributes({ "mhaf.ai.role": "advisor" }, "fr"), {
+    name: "Amine",
+    title: "Conseiller & chef d'équipe",
+  });
+  assert.equal(aiProfileFromAttributes({}), null);
+  assert.equal(aiProfileFromAttributes(undefined), null);
+  assert.equal(aiProfileFromAttributes({ "mhaf.ai.role": "toString" }), null);
 });

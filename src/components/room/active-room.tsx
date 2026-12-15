@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { aiProfileFromAttributes } from "@/lib/ai-team/config";
 import { MeetingRecorder, type RecorderState } from "@/lib/recording/meeting-recorder";
 import {
   playUserJoinSound,
@@ -177,7 +178,9 @@ function RemoteParticipantTile({
     };
   }, [participant]);
 
-  const pName = participant.name || participant.identity || "Guest";
+  const { isFr: tileIsFr } = useLanguage();
+  const aiProfile = aiProfileFromAttributes(participant.attributes, tileIsFr ? "fr" : "en");
+  const pName = aiProfile?.name || participant.name || participant.identity || "Guest";
   const isAiAgent = participant.isAgent || Boolean(participant.attributes?.["mhaf.ai.role"]);
 
   return (
@@ -206,7 +209,11 @@ function RemoteParticipantTile({
             {pName.charAt(0).toUpperCase()}
           </div>
           <span className="text-xs font-semibold text-zinc-200">{pName}</span>
-          <span className="text-[11px] text-zinc-500 font-mono">Camera Off</span>
+          {aiProfile ? (
+            <span className="text-[11px] font-medium text-violet-300">{aiProfile.title}</span>
+          ) : (
+            <span className="text-[11px] text-zinc-500 font-mono">Camera Off</span>
+          )}
         </div>
       )}
 
@@ -221,7 +228,10 @@ function RemoteParticipantTile({
             AI
           </span>
         )}
-        <span>{pName}</span>
+        <span className="flex flex-col leading-tight">
+          <span>{pName}</span>
+          {aiProfile && <span className="font-sans text-[10px] text-violet-200">{aiProfile.title}</span>}
+        </span>
         {isAudioMuted ? (
           <MicOff className="h-3 w-3 text-red-400" />
         ) : isSpeaking ? (
@@ -536,7 +546,11 @@ function RemoteCameraPiPTile({
     };
   }, [participant]);
 
-  const pName = participant.name || participant.identity || "Guest";
+  const { isFr: smallTileIsFr } = useLanguage();
+  const smallAiProfile = aiProfileFromAttributes(participant.attributes, smallTileIsFr ? "fr" : "en");
+  const pName = smallAiProfile
+    ? `${smallAiProfile.name} · ${smallAiProfile.title}`
+    : participant.name || participant.identity || "Guest";
 
   return (
     <div

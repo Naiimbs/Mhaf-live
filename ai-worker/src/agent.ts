@@ -72,7 +72,8 @@ function buildLlm(primary: ProviderId): llm.LLM {
     .filter((model): model is llm.LLM => model !== null);
   if (llms.length === 0) throw new Error('No LLM provider is configured.');
   if (llms.length === 1) return llms[0]!;
-  return new llm.FallbackAdapter({ llms, attemptTimeout: 8 });
+  // Gemini rejects request deadlines under 10 s ("Minimum allowed deadline is 10s").
+  return new llm.FallbackAdapter({ llms, attemptTimeout: 15 });
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
