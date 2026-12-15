@@ -936,6 +936,90 @@ export async function sendBookingChangeResultEmail(params: {
   });
 }
 
+/** Text of the email a guest gets when the host cancels their booking. */
+export function buildHostCancellationEmailContent(params: {
+  attendeeName: string;
+  meetingTitle: string;
+  hostName: string;
+  startTime: Date;
+  locale?: "en" | "fr";
+  timezone?: string;
+}): { subject: string; message: string; start: string; rebookLabel: string; text: string } {
+  const isFrench = params.locale !== "en";
+  const tz = params.timezone || "Europe/Paris";
+  const formatOptions: Intl.DateTimeFormatOptions = { dateStyle: "full", timeStyle: "short", timeZone: tz };
+  let start: string;
+  try {
+    start = params.startTime.toLocaleString(isFrench ? "fr-FR" : "en-US", formatOptions) + ` (${tz})`;
+  } catch {
+    start = params.startTime.toISOString();
+  }
+  const message = isFrench
+    ? `${params.hostName} a annulé votre réunion. Le lien de la salle n'est plus actif.`
+    : `${params.hostName} cancelled your meeting. The room link is no longer active.`;
+  const subject = isFrench
+    ? `Réunion annulée : ${params.meetingTitle} — mhaf meet`
+    : `Meeting cancelled: ${params.meetingTitle} — mhaf meet`;
+  const rebookLabel = isFrench ? "Choisir un autre créneau" : "Pick another time";
+  const greeting = isFrench ? "Bonjour" : "Hello";
+  const text = `${greeting} ${params.attendeeName},\n\n${message}\n\n${params.meetingTitle}\n${start}\n\nmhaf meet`;
+  return { subject, message, start, rebookLabel, text };
+}
+
+export async function sendBookingCancelledByHostEmail(params: {
+  to: string;
+  attendeeName: string;
+  meetingTitle: string;
+  hostName: string;
+  startTime: Date;
+  rebookUrl?: string | null;
+  locale?: "en" | "fr";
+  timezone?: string;
+}) {
+  const transporter = getTransporter();
+  const from = getMeetingEmailFrom(process.env.EMAIL_FROM, process.env.SMTP_USER);
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://meet.naiimbsili.com";
+  const isFrench = params.locale !== "en";
+  const content = buildHostCancellationEmailContent(params);
+  const safeName = escapeEmailHtml(params.attendeeName);
+  const safeTitle = escapeEmailHtml(params.meetingTitle);
+  const safeMessage = escapeEmailHtml(content.message);
+  const safeRebookUrl = params.rebookUrl ? escapeEmailHtml(params.rebookUrl) : null;
+
+  await transporter.sendMail({
+    from,
+    to: params.to,
+    subject: content.subject,
+    text: content.text + (params.rebookUrl ? `\n\n${content.rebookLabel}: ${params.rebookUrl}` : ""),
+    html: `<!doctype html>
+<html lang="${isFrench ? "fr" : "en"}">
+<head>
+  <meta charset="utf-8">
+  <title>${escapeEmailHtml(content.subject)}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0;padding:24px;background:#09090b;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+  <main style="max-width:540px;margin:auto;background:#121215;border:1px solid #27272a;border-radius:16px;padding:32px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">
+    ${renderEmailHeader(isFrench ? "RÉUNION ANNULÉE" : "MEETING CANCELLED", appUrl)}
+    <h1 style="font-size:22px;color:#ffffff;margin-top:0">${isFrench ? "Réunion annulée" : "Meeting cancelled"}</h1>
+    <p style="color:#fafafa;font-size:15px;">${isFrench ? "Bonjour" : "Hello"} ${safeName},</p>
+    <p style="color:#a1a1aa;line-height:1.6">${safeMessage}</p>
+    <div style="background:#18181b;border:1px solid #27272a;border-radius:12px;padding:16px;margin:20px 0;">
+      <strong style="color:#ffffff;font-size:15px;text-decoration:line-through;">${safeTitle}</strong>
+      <p style="color:#a1a1aa;margin:8px 0 0 0;font-size:13px;text-decoration:line-through;">${escapeEmailHtml(content.start)}</p>
+    </div>
+    ${safeRebookUrl ? `
+    <p style="text-align:center;margin:28px 0;">
+      <a href="${safeRebookUrl}" style="background:#2563EB;color:#ffffff;padding:14px 28px;border-radius:10px;text-decoration:none;font-weight:bold;display:inline-block">${content.rebookLabel}</a>
+    </p>` : ""}
+    ${renderEmailFooter(isFrench ? "fr" : "en")}
+  </main>
+</body>
+</html>`,
+    attachments: getEmailBrandAttachments(),
+  });
+}
+
 export async function sendBookingReminderEmail(params: {
   to: string;
   attendeeName: string;

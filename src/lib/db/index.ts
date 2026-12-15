@@ -14,7 +14,8 @@ import {
   AuditLog,
   BookingChangeRequest,
 } from "./types";
-import { getBookingConflictRange, hasScheduledMeetingConflict } from "../scheduling/conflicts";
+import { getBookingConflictRange, hasScheduledMeetingConflict, isLegacyInstantBooking } from "../scheduling/conflicts";
+import { canCloseOlderInstantRoom, shouldExpireEmptyRoom } from "../rooms/expiry";
 import { getDueBookingReminderOffsets, type BookingReminderOffset } from "../scheduling/reminders";
 
 interface DatabaseSchema {
@@ -908,11 +909,7 @@ class DatabaseStore {
 
       if (params.source === "INSTANT") {
         for (const meeting of this.data.meetings) {
-          if (
-            meeting.hostId === params.hostId &&
-            meeting.source === "INSTANT" &&
-            meeting.status === "SCHEDULED"
-          ) {
+          if (meeting.hostId === params.hostId && canCloseOlderInstantRoom(meeting)) {
             meeting.status = "COMPLETED";
             meeting.updatedAt = now;
           }
@@ -1110,9 +1107,10 @@ class DatabaseStore {
 
     const lastLeft = meeting?.lastLeftAt || booking?.lastLeftAt;
     if (lastLeft) {
-      const elapsedMs = Date.now() - new Date(lastLeft).getTime();
-      const expirationThresholdMs = 15 * 60 * 1000; // 15 minutes
-      if (elapsedMs > expirationThresholdMs) {
+      const scheduledEnd = (booking?.endTime || meeting?.endTime) as Date;
+      const isInstant =
+        meeting?.source === "INSTANT" || Boolean(booking && isLegacyInstantBooking(booking));
+      if (shouldExpireEmptyRoom({ lastLeftAt: lastLeft, scheduledEnd, isInstant, now: new Date() })) {
         return globalLock.acquire(async () => {
           const now = new Date();
           if (booking && booking.status !== "COMPLETED") {

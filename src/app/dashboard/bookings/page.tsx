@@ -61,7 +61,7 @@ export default function HostBookingsPage() {
   }, []);
 
   const handleCancelBooking = async (bookingId: string) => {
-    if (!confirm("Are you sure you want to cancel this booking? The slot will immediately become available again.")) {
+    if (!confirm("Cancel this booking? The attendee will get a cancellation email and the slot becomes available again.")) {
       return;
     }
 

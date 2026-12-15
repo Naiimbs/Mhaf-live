@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentHost } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { sendBookingChangeResultEmail } from "@/lib/email/mailer";
+import { sendBookingCancelledByHostEmail, sendBookingChangeResultEmail } from "@/lib/email/mailer";
+import { isLegacyInstantBooking } from "@/lib/scheduling/conflicts";
 import { calculateAvailableSlots } from "@/lib/scheduling/slots";
 import { getLocalDateString } from "@/lib/scheduling/timezone";
 
@@ -31,8 +32,39 @@ export async function POST(request: Request) {
     const { bookingId, action } = body;
 
     if (action === "CANCEL") {
+      if (typeof bookingId !== "string" || !bookingId) {
+        return NextResponse.json({ error: "Booking ID is required." }, { status: 400 });
+      }
+      const before = await db.findBookingById(bookingId);
+      const wasActive = Boolean(before && before.hostId === host.id && before.status === "CONFIRMED");
       const cancelled = await db.cancelBooking(bookingId, host.id);
-      return NextResponse.json({ success: true, booking: cancelled });
+      let attendeeNotified = false;
+      const shouldNotify =
+        wasActive &&
+        Boolean(cancelled.attendeeEmail) &&
+        cancelled.attendeeEmail !== "instant@mhaf.live" &&
+        !isLegacyInstantBooking(cancelled) &&
+        cancelled.endTime.getTime() > Date.now();
+      if (shouldNotify) {
+        const eventType = await db.findEventTypeById(cancelled.eventTypeId);
+        const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
+        const rebookUrl = eventType?.isActive ? `${appUrl}/book/${encodeURIComponent(host.id)}/${encodeURIComponent(eventType.slug)}` : null;
+        try {
+          await sendBookingCancelledByHostEmail({
+            to: cancelled.attendeeEmail,
+            attendeeName: cancelled.attendeeName,
+            meetingTitle: eventType?.title || "MHAF Live meeting",
+            hostName: host.name || host.email || "MHAF Live",
+            startTime: cancelled.startTime,
+            rebookUrl,
+            timezone: host.timezone || "Europe/Paris",
+          });
+          attendeeNotified = true;
+        } catch (emailError) {
+          console.error("[Booking Cancel] Attendee cancellation email failed:", emailError instanceof Error ? emailError.message : "Unknown error");
+        }
+      }
+      return NextResponse.json({ success: true, booking: cancelled, attendeeNotified });
     }
 
     if (action === "REVIEW_REQUEST") {
