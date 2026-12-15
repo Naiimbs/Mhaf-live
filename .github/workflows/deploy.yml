@@ -106,6 +106,86 @@ jobs:
             docker-compose.db.yml \
             "$VPS_USER@$VPS_HOST:/opt/mhaf-live/docker-compose.db.yml"
 
+      # Phone-friendly AI Team setup: when the GOOGLE_API_KEY repository secret
+      # exists, the workflow writes /opt/mhaf-live/ai-worker.env itself (LiveKit
+      # values are reused from the app's .env on the VPS, nothing is printed) and
+      # syncs AI_TEAM_ENABLED into the app .env before the app container starts.
+      # Without that secret this step changes nothing on the VPS.
+      - name: Prepare AI Team configuration on VPS (optional)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_RADAR_DATA_SOURCE_ID: ${{ vars.NOTION_RADAR_DATA_SOURCE_ID }}
+          NOTION_MEMORY_DATA_SOURCE_ID: ${{ vars.NOTION_MEMORY_DATA_SOURCE_ID }}
+          AI_LLM_PROVIDER: ${{ vars.AI_LLM_PROVIDER }}
+          AI_TEAM_ENABLED: ${{ vars.AI_TEAM_ENABLED }}
+        run: |
+          set -eu
+          if [ -z "$GOOGLE_API_KEY" ]; then
+            echo "GOOGLE_API_KEY repository secret is not set: leaving AI Team configuration on the VPS unchanged."
+            exit 0
+          fi
+          case "${AI_LLM_PROVIDER:-rotate}" in gemini|claude|rotate) ;; *) echo "AI_LLM_PROVIDER variable must be gemini, claude or rotate."; exit 1 ;; esac
+          PORT="${VPS_PORT:-22}"
+          umask 077
+          {
+            printf 'GOOGLE_API_KEY=%s\n' "$GOOGLE_API_KEY"
+            printf 'AI_LLM_PROVIDER=%s\n' "${AI_LLM_PROVIDER:-rotate}"
+            if [ -n "$ANTHROPIC_API_KEY" ]; then printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY"; fi
+            if [ -n "$NOTION_TOKEN" ]; then
+              printf 'NOTION_TOKEN=%s\n' "$NOTION_TOKEN"
+              if [ -n "$NOTION_RADAR_DATA_SOURCE_ID" ]; then printf 'NOTION_RADAR_DATA_SOURCE_ID=%s\n' "$NOTION_RADAR_DATA_SOURCE_ID"; fi
+              if [ -n "$NOTION_MEMORY_DATA_SOURCE_ID" ]; then printf 'NOTION_MEMORY_DATA_SOURCE_ID=%s\n' "$NOTION_MEMORY_DATA_SOURCE_ID"; fi
+            fi
+          } > ai-worker.secrets
+          ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p /opt/mhaf-live; cat > /opt/mhaf-live/.ai-worker.secrets.tmp" < ai-worker.secrets
+          rm -f ai-worker.secrets
+          ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "AI_TEAM_ENABLED='${AI_TEAM_ENABLED:-true}' bash -s" <<'REMOTE'
+          set -eu
+          umask 077
+          ENV_FILE=/opt/mhaf-live/.env
+          AI_ENV_FILE=/opt/mhaf-live/ai-worker.env
+          TMP=/opt/mhaf-live/.ai-worker.secrets.tmp
+          trap 'rm -f "$TMP" "$AI_ENV_FILE.new"' EXIT
+          read_var() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d '"\047[:space:]\r'; }
+          LK_URL="$(read_var LIVEKIT_URL)"
+          [ -n "$LK_URL" ] || LK_URL="$(read_var NEXT_PUBLIC_LIVEKIT_URL)"
+          LK_KEY="$(read_var LIVEKIT_API_KEY)"
+          LK_SECRET="$(read_var LIVEKIT_API_SECRET)"
+          if [ -z "$LK_URL" ] || [ -z "$LK_KEY" ] || [ -z "$LK_SECRET" ]; then
+            echo "LiveKit values are missing from $ENV_FILE; cannot configure the AI Team worker."
+            exit 1
+          fi
+          {
+            printf 'LIVEKIT_URL=%s\nLIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\n' "$LK_URL" "$LK_KEY" "$LK_SECRET"
+            cat "$TMP"
+          } > "$AI_ENV_FILE.new"
+          mv "$AI_ENV_FILE.new" "$AI_ENV_FILE"
+          echo "Wrote $AI_ENV_FILE from repository secrets and the app's LiveKit settings (values not printed)."
+
+          case "$AI_TEAM_ENABLED" in true|false) ;; *) echo "AI_TEAM_ENABLED variable must be true or false."; exit 1 ;; esac
+          CURRENT="$(read_var AI_TEAM_ENABLED)"
+          if [ "$CURRENT" != "$AI_TEAM_ENABLED" ]; then
+            cp -p "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d%H%M%S)"
+            if grep -q '^AI_TEAM_ENABLED=' "$ENV_FILE"; then
+              sed -i "s/^AI_TEAM_ENABLED=.*/AI_TEAM_ENABLED=$AI_TEAM_ENABLED/" "$ENV_FILE"
+            else
+              printf '\nAI_TEAM_ENABLED=%s\n' "$AI_TEAM_ENABLED" >> "$ENV_FILE"
+            fi
+            echo "Set AI_TEAM_ENABLED=$AI_TEAM_ENABLED in $ENV_FILE (backup kept next to it)."
+          else
+            echo "AI_TEAM_ENABLED is already $AI_TEAM_ENABLED in $ENV_FILE."
+          fi
+          REMOTE
+
       - name: Deploy and health-check on VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -452,12 +532,14 @@ jobs:
 
           mkdir -p "$KNOWLEDGE_DIR"
           if ! ls "$KNOWLEDGE_DIR"/*.md >/dev/null 2>&1; then
-            echo "Warning: no knowledge base files (*.md) in $KNOWLEDGE_DIR; agents will not know the host yet."
+            echo "Note: no knowledge base files (*.md) in $KNOWLEDGE_DIR; agents rely on the Notion memory and learned facts."
           fi
 
           docker pull "$AI_IMAGE"
           # The worker runs as the image's non-root 'node' user (UID 1000) and
           # appends learned facts to the knowledge folder.
+          # Give the worker's UID 1000 its own folder without needing sudo on the VPS.
+          docker run --rm --user 0:0 -v "$KNOWLEDGE_DIR:/data/knowledge" --entrypoint chown "$AI_IMAGE" -R 1000:1000 /data/knowledge
           if ! docker run --rm --user 1000:1000 -v "$KNOWLEDGE_DIR:/data/knowledge" --entrypoint node "$AI_IMAGE" \
             -e 'const fs=require("node:fs");const p="/data/knowledge/.write-check-"+process.pid;fs.writeFileSync(p,"ok");fs.unlinkSync(p);'; then
             echo "UID 1000 cannot write to $KNOWLEDGE_DIR. Run once on the VPS: sudo chown -R 1000:1000 $KNOWLEDGE_DIR"
@@ -477,5 +559,5 @@ jobs:
             exit 1
           fi
           docker logs --tail 20 "$AI_CONTAINER" 2>&1 | grep -v -iE 'key|secret|token' || true
-          echo "AI Team worker is running. Set AI_TEAM_ENABLED=true in /opt/mhaf-live/.env to show the button."
+          echo "AI Team worker is running."
           REMOTE
