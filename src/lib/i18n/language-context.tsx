@@ -63,6 +63,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem("mhaf_locale", next);
       document.cookie = `NEXT_LOCALE=${next}; path=/; max-age=31536000; SameSite=Lax`;
       document.documentElement.lang = next;
+      window.dispatchEvent(new Event("mhaf:locale-set"));
     } catch {
       // ignore
     }

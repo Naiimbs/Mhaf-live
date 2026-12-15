@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
+  Code2,
   CalendarDays,
   CalendarCheck,
   Clock,
@@ -62,6 +63,12 @@ export function DashboardLayoutShell({
       label: t("nav.availability"),
       href: "/dashboard/availability",
       icon: Clock,
+      matchExact: false,
+    },
+    {
+      label: t("nav.widget"),
+      href: "/dashboard/widget",
+      icon: Code2,
       matchExact: false,
     },
     {

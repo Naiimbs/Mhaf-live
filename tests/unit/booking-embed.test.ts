@@ -2,28 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { buildBookingFrameAncestors } from "../../next.config.mjs";
+import { BOOKING_FRAME_ANCESTORS } from "../../next.config.mjs";
 import { clampEmbedHeight, isEmbeddedWindow } from "../../src/lib/embed/booking-embed.ts";
 
-test("booking pages may only be framed by the app and the allowed websites", () => {
-  assert.equal(
-    buildBookingFrameAncestors(""),
-    "frame-ancestors 'self' https://naiimbsili.com https://www.naiimbsili.com",
-  );
-});
-
-test("extra embed origins are added when they are plain https origins", () => {
-  assert.equal(
-    buildBookingFrameAncestors("https://client.example, http://localhost:5173"),
-    "frame-ancestors 'self' https://naiimbsili.com https://www.naiimbsili.com https://client.example http://localhost:5173",
-  );
-});
-
-test("wildcards, paths, plain http and junk never widen the embed policy", () => {
-  assert.equal(
-    buildBookingFrameAncestors("* https://*.example.com http://evil.example https://a.example/path javascript:alert(1) 'none'"),
-    "frame-ancestors 'self' https://naiimbsili.com https://www.naiimbsili.com",
-  );
+test("any https website may frame the booking pages, plain http may not", () => {
+  assert.equal(BOOKING_FRAME_ANCESTORS, "frame-ancestors 'self' https: http://localhost:* http://127.0.0.1:*");
+  assert.doesNotMatch(BOOKING_FRAME_ANCESTORS, /\bhttp:(?!\/\/(localhost|127\.0\.0\.1))/);
+  assert.doesNotMatch(BOOKING_FRAME_ANCESTORS, / \*( |$)/);
 });
 
 test("framed windows are detected, top-level windows are not", () => {

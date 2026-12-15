@@ -6,7 +6,7 @@ import { CheckCircle2, Calendar, Clock, User, Mail, Video, ArrowLeft, ShieldChec
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
-import { useLanguage } from "@/lib/i18n/language-context";
+import { useBookingLanguage } from "@/lib/i18n/booking-language";
 import { useIsEmbedded } from "@/components/embed-bridge";
 
 interface ConfirmationViewProps {
@@ -28,7 +28,7 @@ interface ConfirmationViewProps {
 }
 
 export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
-  const { isFr } = useLanguage();
+  const { isFr, isAr, l, dateLocale } = useBookingLanguage();
   const embedded = useIsEmbedded();
   const start = new Date(booking.startTime);
   const end = new Date(booking.endTime);
@@ -52,7 +52,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
           <div className="flex items-center gap-3">
             <LanguageToggle variant="compact" />
             <span className="text-xs font-mono text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full font-semibold">
-              {isFr ? "✓ Réservation confirmée" : "✓ Reservation Confirmed"}
+              {l("✓ Reservation Confirmed", "✓ Réservation confirmée", "✓ تم تأكيد الحجز")}
             </span>
           </div>
         </div>
@@ -68,23 +68,29 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
             </div>
             <div>
               <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
-                {isFr ? "Votre réunion est réservée !" : "You're Scheduled!"}
+                {l("You're Scheduled!", "Votre réunion est réservée !", "تم حجز موعدك!")}
               </h1>
               <p className="text-sm text-muted-foreground mt-0.5">
                 {booking.confirmationEmailSentAt ? (
-                  isFr ? (
+                  isAr ? (
+                    <>تم إرسال بريد تأكيد يحتوي على رابط الدخول إلى <strong className="text-foreground">{booking.attendeeEmail}</strong>.</>
+                  ) : isFr ? (
                     <>Un e-mail de confirmation contenant votre lien d'accès direct a été envoyé à <strong className="text-foreground">{booking.attendeeEmail}</strong>.</>
                   ) : (
                     <>Confirmation email sent to <strong className="text-foreground">{booking.attendeeEmail}</strong>.</>
                   )
                 ) : booking.confirmationEmailError ? (
-                  isFr ? (
+                  isAr ? (
+                    <>تم تأكيد حجزك، لكن تعذّر إرسال بريد التأكيد إلى <strong className="text-foreground">{booking.attendeeEmail}</strong>. يرجى التواصل مع المضيف لإعادة إرساله.</>
+                  ) : isFr ? (
                     <>Votre réservation est confirmée, mais l'e-mail de confirmation n'a pas pu être remis à <strong className="text-foreground">{booking.attendeeEmail}</strong>. Veuillez contacter votre hôte pour le renvoyer.</>
                   ) : (
                     <>Your booking is confirmed, but the confirmation email could not be delivered to <strong className="text-foreground">{booking.attendeeEmail}</strong>. Please contact your host to resend it.</>
                   )
                 ) : (
-                  isFr ? (
+                  isAr ? (
+                    <>تم تأكيد حجزك لـ <strong className="text-foreground">{booking.attendeeEmail}</strong>.</>
+                  ) : isFr ? (
                     <>Votre réservation est confirmée pour <strong className="text-foreground">{booking.attendeeEmail}</strong>.</>
                   ) : (
                     <>Your booking is confirmed for <strong className="text-foreground">{booking.attendeeEmail}</strong>.</>
@@ -98,19 +104,19 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="rounded-2xl border border-border bg-muted/20 p-5 space-y-3">
               <span className="text-xs font-mono uppercase text-muted-foreground">
-                {isFr ? "Détails de la session" : "Session Details"}
+                {l("Session Details", "Détails de la session", "تفاصيل الجلسة")}
               </span>
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Calendar className="h-4 w-4 text-primary" />
                   <span>
-                    {start.toLocaleDateString(isFr ? "fr-FR" : "en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: activeTz })}
+                    {start.toLocaleDateString(dateLocale, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: activeTz })}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-sm font-mono text-muted-foreground">
                   <Clock className="h-4 w-4 text-primary" />
                   <span>
-                    {start.toLocaleTimeString(isFr ? "fr-FR" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: activeTz })} – {end.toLocaleTimeString(isFr ? "fr-FR" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: activeTz })} <span className="text-[11px] text-muted-foreground font-sans">({activeTz})</span>
+                    {start.toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit", timeZone: activeTz })} – {end.toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit", timeZone: activeTz })} <span className="text-[11px] text-muted-foreground font-sans">({activeTz})</span>
                   </span>
                 </div>
               </div>
@@ -118,20 +124,20 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
 
             <div className="rounded-2xl border border-border bg-muted/20 p-5 space-y-3">
               <span className="text-xs font-mono uppercase text-muted-foreground">
-                {isFr ? "Participants" : "Participants"}
+                {l("Participants", "Participants", "المشاركون")}
               </span>
               <div className="space-y-1.5 text-xs">
                 <div className="flex items-center gap-2 font-medium text-foreground">
                   <User className="h-3.5 w-3.5 text-primary" />
                   <span>
-                    {isFr ? "Hôte : " : "Host: "}
+                    {l("Host: ", "Hôte : ", "المضيف: ")}
                     {host?.name || host?.email || "MHAF Host"}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <Mail className="h-3.5 w-3.5 text-primary" />
                   <span>
-                    {isFr ? "Invité : " : "Attendee: "}
+                    {l("Attendee: ", "Invité : ", "الضيف: ")}
                     {booking.attendeeName} ({booking.attendeeEmail})
                   </span>
                 </div>
@@ -143,7 +149,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
           <div className="rounded-2xl border border-border bg-card p-6 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-xs font-mono uppercase text-muted-foreground">
-                {isFr ? "Identifiant du salon" : "Meeting Room Identifier"}
+                {l("Meeting Room Identifier", "Identifiant du salon", "معرّف قاعة الاجتماع")}
               </span>
               <span className="text-[11px] font-mono bg-primary/10 text-primary px-2.5 py-0.5 rounded-full font-semibold">
                 UID: {booking.uid}
@@ -154,10 +160,15 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
               <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5" />
               <div>
                 <p className="font-semibold text-foreground">
-                  {isFr ? "Salon de réunion dédié & chiffré" : "End-to-End Meeting Room Provisioning"}
+                  {l("End-to-End Meeting Room Provisioning", "Salon de réunion dédié & chiffré", "قاعة اجتماع خاصة ومشفّرة")}
                 </p>
                 <p className="mt-1 font-sans text-xs">
-                  {isFr ? (
+                  {isAr ? (
+                    <>
+                      هذه الجلسة مرتبطة بقاعة خاصة <strong>{booking.uid}</strong>.
+                      في الموعد المحدد، يدخل المضيف والضيف مباشرة عبر WebRTC LiveKit دون أي إضافة.
+                    </>
+                  ) : isFr ? (
                     <>
                       Cette session est liée au jeton de salle <strong>{booking.uid}</strong>.
                       À l'heure convenue, l'hôte et l'invité rejoignent directement via WebRTC LiveKit
@@ -179,12 +190,10 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
           <div className="rounded-2xl border border-primary/20 bg-primary/5 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h2 className="text-sm font-bold text-foreground">
-                {isFr ? "Prêt pour votre rendez-vous ?" : "Ready for your call?"}
+                {l("Ready for your call?", "Prêt pour votre rendez-vous ?", "جاهز لموعدك؟")}
               </h2>
               <p className="text-xs text-muted-foreground">
-                {isFr
-                  ? "Entrez dans la salle d'attente pour tester votre caméra, microphone et volume sonore."
-                  : "Enter the PreJoin room to test your camera, microphone, and audio levels."}
+                {l("Enter the PreJoin room to test your camera, microphone, and audio levels.", "Entrez dans la salle d'attente pour tester votre caméra, microphone et volume sonore.", "ادخل قاعة الانتظار لتجربة الكاميرا والميكروفون والصوت.")}
               </p>
             </div>
             <Button asChild size="default" className="gap-2 shadow-sm shrink-0 font-bold" id="enter-room-btn">
@@ -195,7 +204,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
                 rel={embedded ? "noopener" : undefined}
               >
                 <Video className="h-4 w-4" />
-                <span>{isFr ? "Entrer dans le salon" : "Enter PreJoin Room"}</span>
+                <span>{l("Enter PreJoin Room", "Entrer dans le salon", "دخول قاعة الانتظار")}</span>
               </Link>
             </Button>
           </div>
@@ -205,7 +214,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
             <Button asChild variant="outline" size="sm" className="embed-hide gap-1.5 text-xs">
               <Link href="/">
                 <ArrowLeft className="h-3.5 w-3.5" />
-                {isFr ? "Retour à l'accueil" : "Return to Homepage"}
+                {l("Return to Homepage", "Retour à l'accueil", "العودة إلى الصفحة الرئيسية")}
               </Link>
             </Button>
 

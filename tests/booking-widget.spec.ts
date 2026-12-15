@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { registerAndVerifyHost } from "./helpers/auth";
 
 const seedHostId = "host_default_01";
 const eventSlug = "30min";
@@ -9,7 +10,7 @@ const appOrigin = "https://meet.naiimbsili.com";
 const localOrigin = "http://localhost:3000";
 
 function sitePage(widgetAttrs: string, extraBody = "") {
-  return `<!doctype html><html lang="fr"><head><title>Site</title></head><body>
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Site</title></head><body>
     <h1>Website</h1>${extraBody}
     <script src="${appOrigin}/embed/booking.js" data-host="${seedHostId}" data-event="${eventSlug}" ${widgetAttrs} defer></script>
   </body></html>`;
@@ -62,19 +63,59 @@ test.describe("Website booking widget", () => {
     await expect(page.frameLocator("#slot iframe").locator("h1")).toContainText("30 Min Architecture Sync");
   });
 
-  test("websites that are not allowed cannot frame the booking page", async ({ page, request }) => {
+  test("any https website can show the widget, plain http websites cannot", async ({ page, request }) => {
     const response = await request.get(`/book/${seedHostId}/${eventSlug}`);
-    expect(response.headers()["content-security-policy"]).toContain("frame-ancestors 'self' https://naiimbsili.com https://www.naiimbsili.com");
+    expect(response.headers()["content-security-policy"]).toBe("frame-ancestors 'self' https: http://localhost:* http://127.0.0.1:*");
 
-    await page.route("https://not-allowed.example/", (route) =>
+    await page.route("https://any-client-site.example/", (route) =>
+      route.fulfill({ contentType: "text/html", body: sitePage(`data-mode="inline" data-lang="en"`) }),
+    );
+    await page.goto("https://any-client-site.example/");
+    await expect(page.frameLocator("iframe").locator("h1")).toContainText("30 Min Architecture Sync");
+
+    await page.route("http://plain-http-site.example/", (route) =>
       route.fulfill({ contentType: "text/html", body: sitePage(`data-mode="inline"`) }),
     );
-    await page.goto("https://not-allowed.example/");
+    await page.goto("http://plain-http-site.example/");
     await expect(page.locator("iframe")).toHaveCount(1);
     await page.waitForTimeout(1500);
     const frame = page.frames().find((f) => f.url().includes("/book/"));
     const hasBookingContent = frame ? await frame.locator("h1").count().catch(() => 0) : 0;
     expect(hasBookingContent).toBe(0);
+  });
+
+  test("widget follows the website language live, including Arabic right to left", async ({ page }) => {
+    await page.route("https://naiimbsili.com/lang", (route) =>
+      route.fulfill({ contentType: "text/html", body: sitePage(`data-label-ar="احجز استشارة"`) }),
+    );
+    await page.goto("https://naiimbsili.com/lang");
+    await expect(page.getByRole("button", { name: "Réserver un appel" })).toBeVisible();
+
+    await page.evaluate(() => { document.documentElement.lang = "ar"; });
+    const arButton = page.getByRole("button", { name: "احجز استشارة" });
+    await expect(arButton).toBeVisible();
+    await arButton.click();
+
+    const booking = page.frameLocator("iframe");
+    await expect(booking.getByText("المضيف", { exact: true })).toBeVisible();
+    await expect(booking.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.getByRole("button", { name: "إغلاق" })).toBeVisible();
+
+    // The site switches to English while the dialog is open: the booking page follows.
+    await page.evaluate(() => { document.documentElement.lang = "en"; });
+    await expect(booking.getByText("Meeting Host", { exact: true })).toBeVisible();
+    await expect(booking.locator("html")).toHaveAttribute("dir", "ltr");
+    await expect(page.getByRole("dialog", { name: "Book a call" })).toBeVisible();
+  });
+
+  test("a forced language ignores the website language", async ({ page }) => {
+    await page.route("https://naiimbsili.com/forced", (route) =>
+      route.fulfill({ contentType: "text/html", body: sitePage(`data-lang="en"`) }),
+    );
+    await page.goto("https://naiimbsili.com/forced");
+    await page.evaluate(() => { document.documentElement.lang = "ar"; });
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("button", { name: "Book a call" })).toBeVisible();
   });
 
   test("invalid slugs never create a widget", async ({ page }) => {
@@ -87,5 +128,32 @@ test.describe("Website booking widget", () => {
     await page.goto("https://naiimbsili.com/bad");
     await page.waitForTimeout(500);
     await expect(page.locator("[data-mhaf-booking-widget]")).toHaveCount(0);
+  });
+
+  test("hosts customize the widget in the dashboard, preview it and copy the code", async ({ page, request }) => {
+    await registerAndVerifyHost(page, request, "Widget Host");
+    const created = await page.request.post("/api/schedule/event-types", {
+      data: { title: "Diagnostic", slug: "diagnostic", durationMinutes: 30, bufferBeforeMin: 0, bufferAfterMin: 0 },
+    });
+    expect(created.ok()).toBeTruthy();
+
+    await page.goto("/dashboard/widget");
+    await expect(page.getByRole("heading", { name: /Website widget|Widget site web/ })).toBeVisible();
+    const code = page.locator("#widget-code");
+    // Wait until the form is interactive: choosing the event updates the code.
+    await expect(async () => {
+      await page.selectOption("#widget-event", "diagnostic");
+      await expect(code).toContainText('data-event="diagnostic"', { timeout: 1000 });
+    }).toPass();
+    await page.selectOption("#widget-language", "ar");
+    await page.selectOption("#widget-position", "bottom-left");
+    await page.getByRole("textbox", { name: /\(AR\)/ }).fill("احجز التشخيص");
+
+    await expect(code).toContainText('data-lang="ar"');
+    await expect(code).toContainText('data-position="bottom-left"');
+    await expect(code).toContainText('data-label-ar="احجز التشخيص"');
+
+    const preview = page.frameLocator("iframe[title*='widget' i], iframe[title*='Aperçu' i]");
+    await expect(preview.getByRole("button", { name: "احجز التشخيص" })).toBeVisible();
   });
 });
