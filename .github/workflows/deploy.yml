@@ -13,6 +13,7 @@ concurrency:
 
 env:
   IMAGE_NAME: ghcr.io/naiimbs/mhaf-live
+  AI_WORKER_IMAGE_NAME: ghcr.io/naiimbs/mhaf-ai-worker
 
 jobs:
   build-and-deploy:
@@ -41,6 +42,18 @@ jobs:
             ${{ env.IMAGE_NAME }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and publish AI Team worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ai-worker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.AI_WORKER_IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.AI_WORKER_IMAGE_NAME }}:latest
+          cache-from: type=gha,scope=ai-worker
+          cache-to: type=gha,mode=max,scope=ai-worker
 
       - name: Configure SSH
         env:
@@ -399,4 +412,70 @@ jobs:
             exit 1
           fi
           echo "Booking reminder scheduler is running (60-second interval)."
+          REMOTE
+
+      # The AI Team worker is optional and isolated: it only runs when
+      # /opt/mhaf-live/ai-worker.env exists, it publishes no ports (it dials out
+      # to LiveKit), and a failure here never touches the app container above.
+      - name: Deploy AI Team worker on VPS (optional)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          AI_IMAGE: ${{ env.AI_WORKER_IMAGE_NAME }}:${{ github.sha }}
+        run: |
+          set -eu
+          PORT="${VPS_PORT:-22}"
+          ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "AI_IMAGE='$AI_IMAGE' bash -s" <<'REMOTE'
+          set -eu
+          AI_ENV_FILE=/opt/mhaf-live/ai-worker.env
+          KNOWLEDGE_DIR=/opt/mhaf-live/ai-knowledge
+          AI_CONTAINER=mhaf-ai-worker
+
+          if [ ! -s "$AI_ENV_FILE" ]; then
+            echo "No $AI_ENV_FILE on the VPS: AI Team worker is not configured, skipping."
+            exit 0
+          fi
+          for VARIABLE in LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET GOOGLE_API_KEY; do
+            VALUE="$(sed -n "s/^${VARIABLE}=//p" "$AI_ENV_FILE" | tail -n 1 | tr -d '"\047[:space:]\r')"
+            VALUE_LOWER="$(printf '%s' "$VALUE" | tr '[:upper:]' '[:lower:]')"
+            case "$VALUE_LOWER" in
+              ""|devkey|secret|*replace*|*placeholder*|*your-*)
+                echo "$VARIABLE is missing or still a placeholder in $AI_ENV_FILE."
+                exit 1
+                ;;
+            esac
+          done
+          echo "AI worker environment passes basic validation (values not printed)."
+
+          mkdir -p "$KNOWLEDGE_DIR"
+          if ! ls "$KNOWLEDGE_DIR"/*.md >/dev/null 2>&1; then
+            echo "Warning: no knowledge base files (*.md) in $KNOWLEDGE_DIR; agents will not know the host yet."
+          fi
+
+          docker pull "$AI_IMAGE"
+          # The worker runs as the image's non-root 'node' user (UID 1000) and
+          # appends learned facts to the knowledge folder.
+          if ! docker run --rm --user 1000:1000 -v "$KNOWLEDGE_DIR:/data/knowledge" --entrypoint node "$AI_IMAGE" \
+            -e 'const fs=require("node:fs");const p="/data/knowledge/.write-check-"+process.pid;fs.writeFileSync(p,"ok");fs.unlinkSync(p);'; then
+            echo "UID 1000 cannot write to $KNOWLEDGE_DIR. Run once on the VPS: sudo chown -R 1000:1000 $KNOWLEDGE_DIR"
+            exit 1
+          fi
+
+          docker rm -f "$AI_CONTAINER" >/dev/null 2>&1 || true
+          docker run -d --name "$AI_CONTAINER" --restart unless-stopped \
+            --env-file "$AI_ENV_FILE" \
+            -v "$KNOWLEDGE_DIR:/data/knowledge" \
+            --memory 1536m \
+            "$AI_IMAGE"
+          sleep 10
+          if [ "$(docker inspect --format '{{.State.Running}}' "$AI_CONTAINER" 2>/dev/null || echo false)" != "true" ]; then
+            echo "AI Team worker is not running."
+            docker logs --tail 80 "$AI_CONTAINER" || true
+            exit 1
+          fi
+          docker logs --tail 20 "$AI_CONTAINER" 2>&1 | grep -v -iE 'key|secret|token' || true
+          echo "AI Team worker is running. Set AI_TEAM_ENABLED=true in /opt/mhaf-live/.env to show the button."
           REMOTE

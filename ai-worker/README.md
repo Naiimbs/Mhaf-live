@@ -119,9 +119,29 @@ or the browser.
 
 ## Deploy
 
+The **Deploy MHAF Live** workflow builds `ghcr.io/naiimbs/mhaf-ai-worker` and
+runs it on the VPS as container `mhaf-ai-worker`, only if
+`/opt/mhaf-live/ai-worker.env` exists. It publishes no ports and never touches
+the app container. One-time setup on the VPS:
+
+```bash
+# 1. Worker secrets (never commit, never paste in chat)
+sudo nano /opt/mhaf-live/ai-worker.env   # values from ai-worker/.env.example
+sudo chmod 600 /opt/mhaf-live/ai-worker.env
+
+# 2. Private knowledge folder (copy the knowledge base *.md files here)
+sudo mkdir -p /opt/mhaf-live/ai-knowledge
+sudo chown -R 1000:1000 /opt/mhaf-live/ai-knowledge
+
+# 3. Show the button in the app
+echo 'AI_TEAM_ENABLED=true' | sudo tee -a /opt/mhaf-live/.env
+```
+
+Then run **Deploy MHAF Live** again. Local alternative:
+
 ```bash
 docker build -f ai-worker/Dockerfile -t mhaf-ai-worker .
-docker run --env-file ai-worker/.env -v /srv/mhaf-knowledge:/data/knowledge mhaf-ai-worker
+docker run --env-file ai-worker/.env -v "$PWD/ai-worker/knowledge:/data/knowledge" mhaf-ai-worker
 ```
 
 ## Not done yet
