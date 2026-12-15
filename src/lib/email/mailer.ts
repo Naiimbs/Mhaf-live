@@ -942,7 +942,7 @@ export async function sendBookingReminderEmail(params: {
   meetingTitle: string;
   startTime: Date;
   roomUrl: string;
-  minutesBefore: 15 | 5;
+  minutesBefore: 1440 | 15 | 5;
   managementUrl?: string;
   locale?: "en" | "fr";
   timezone?: string;
@@ -953,10 +953,13 @@ export async function sendBookingReminderEmail(params: {
 
   const isFrench = params.locale !== "en";
   const tz = params.timezone || "Europe/Paris";
-  const badgeText = isFrench ? `DANS ${params.minutesBefore} MINUTES` : `IN ${params.minutesBefore} MINUTES`;
+  const dayBefore = params.minutesBefore === 1440;
+  const whenFr = dayBefore ? "demain" : `dans ${params.minutesBefore} minutes`;
+  const whenEn = dayBefore ? "tomorrow" : `in ${params.minutesBefore} minutes`;
+  const badgeText = (isFrench ? whenFr : whenEn).toUpperCase();
   const subject = isFrench
-    ? `Rappel : votre réunion commence dans ${params.minutesBefore} minutes — mhaf meet`
-    : `Reminder: your meeting starts in ${params.minutesBefore} minutes — mhaf meet`;
+    ? `Rappel : votre réunion a lieu ${whenFr} — mhaf meet`
+    : `Reminder: your meeting is ${whenEn} — mhaf meet`;
 
   const formatOptions: Intl.DateTimeFormatOptions = {
     dateStyle: "full",
@@ -977,7 +980,7 @@ export async function sendBookingReminderEmail(params: {
     from,
     to: params.to,
     subject,
-    text: `Hello ${params.attendeeName},\n\nYour meeting ${params.meetingTitle} starts in ${params.minutesBefore} minutes.\n${start}\nJoin: ${params.roomUrl}${manageText}\n\nmhaf meet`,
+    text: `Hello ${params.attendeeName},\n\nYour meeting ${params.meetingTitle} is ${whenEn}.\n${start}\nJoin: ${params.roomUrl}${manageText}\n\nmhaf meet`,
     html: `<!doctype html>
 <html lang="${isFrench ? "fr" : "en"}">
 <head>
@@ -988,8 +991,8 @@ export async function sendBookingReminderEmail(params: {
 <body style="margin:0;padding:24px;background:#09090b;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
   <main style="max-width:540px;margin:auto;background:#121215;border:1px solid #27272a;border-radius:16px;padding:32px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">
     ${renderEmailHeader(badgeText, appUrl)}
-    <h1 style="font-size:22px;color:#ffffff;margin-top:0">${isFrench ? `Votre réunion commence dans ${params.minutesBefore} minutes` : `Your meeting starts in ${params.minutesBefore} minutes`}</h1>
-    <p style="color:#a1a1aa;line-height:1.6">${isFrench ? "Bonjour" : "Hello"} ${safeName}, ${isFrench ? "votre session vidéo approche à grands pas." : "your video meeting is coming up shortly."}</p>
+    <h1 style="font-size:22px;color:#ffffff;margin-top:0">${isFrench ? `Votre réunion a lieu ${whenFr}` : `Your meeting is ${whenEn}`}</h1>
+    <p style="color:#a1a1aa;line-height:1.6">${isFrench ? "Bonjour" : "Hello"} ${safeName}, ${dayBefore ? (isFrench ? "petit rappel de votre rendez-vous vidéo de demain." : "a quick reminder of your video meeting tomorrow.") : (isFrench ? "votre session vidéo approche à grands pas." : "your video meeting is coming up shortly.")}</p>
     <div style="background:#18181b;border:1px solid #27272a;border-radius:12px;padding:16px;margin:20px 0;">
       <strong style="color:#ffffff;font-size:15px;">${safeTitle}</strong>
       <p style="color:#60a5fa;margin:8px 0 0 0;font-size:13px;">${start}</p>

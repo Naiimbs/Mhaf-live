@@ -73,6 +73,7 @@ export interface Booking {
   managementTokenExpiresAt?: Date | null;
   confirmationEmailSentAt?: Date | null;
   confirmationEmailError?: string | null;
+  reminder1dSentAt?: Date | null;
   reminder15SentAt?: Date | null;
   reminder5SentAt?: Date | null;
   createdAt: Date;

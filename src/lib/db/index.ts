@@ -15,7 +15,7 @@ import {
   BookingChangeRequest,
 } from "./types";
 import { getBookingConflictRange, hasScheduledMeetingConflict } from "../scheduling/conflicts";
-import { getDueBookingReminderOffsets } from "../scheduling/reminders";
+import { getDueBookingReminderOffsets, type BookingReminderOffset } from "../scheduling/reminders";
 
 interface DatabaseSchema {
   users: User[];
@@ -108,6 +108,7 @@ class DatabaseStore {
             completedAt: b.completedAt ? new Date(b.completedAt) : null,
             managementTokenExpiresAt: b.managementTokenExpiresAt ? new Date(b.managementTokenExpiresAt) : null,
             confirmationEmailSentAt: b.confirmationEmailSentAt ? new Date(b.confirmationEmailSentAt) : null,
+            reminder1dSentAt: b.reminder1dSentAt ? new Date(b.reminder1dSentAt) : null,
             reminder15SentAt: b.reminder15SentAt ? new Date(b.reminder15SentAt) : null,
             reminder5SentAt: b.reminder5SentAt ? new Date(b.reminder5SentAt) : null,
             createdAt: new Date(b.createdAt),
@@ -632,6 +633,7 @@ class DatabaseStore {
         managementTokenExpiresAt: params.managementTokenHash ? new Date(now.getTime() + 180 * 24 * 60 * 60_000) : null,
         confirmationEmailSentAt: null,
         confirmationEmailError: null,
+        reminder1dSentAt: null,
         reminder15SentAt: null,
         reminder5SentAt: null,
         createdAt: now,
@@ -777,6 +779,7 @@ class DatabaseStore {
             linkedMeeting.endTime = nextEnd;
             linkedMeeting.updatedAt = now;
           }
+          booking.reminder1dSentAt = null;
           booking.reminder15SentAt = null;
           booking.reminder5SentAt = null;
         }
@@ -820,24 +823,31 @@ class DatabaseStore {
     });
   }
 
-  async getBookingsDueForReminders(now = new Date()): Promise<Array<{ booking: Booking; reminder: 15 | 5 }>> {
-    const due: Array<{ booking: Booking; reminder: 15 | 5 }> = [];
+  async getBookingsDueForReminders(now = new Date()): Promise<Array<{ booking: Booking; reminder: BookingReminderOffset }>> {
+    const due: Array<{ booking: Booking; reminder: BookingReminderOffset }> = [];
     for (const booking of this.data.bookings) {
       if (booking.status !== "CONFIRMED") continue;
-      const reminders = getDueBookingReminderOffsets(booking.startTime, now, {
-        fifteenMinute: Boolean(booking.reminder15SentAt),
-        fiveMinute: Boolean(booking.reminder5SentAt),
-      });
+      const reminders = getDueBookingReminderOffsets(
+        booking.startTime,
+        now,
+        {
+          oneDay: Boolean(booking.reminder1dSentAt),
+          fifteenMinute: Boolean(booking.reminder15SentAt),
+          fiveMinute: Boolean(booking.reminder5SentAt),
+        },
+        booking.createdAt,
+      );
       for (const reminder of reminders) due.push({ booking, reminder });
     }
     return due;
   }
 
-  async markBookingReminderSent(bookingId: string, reminder: 15 | 5): Promise<void> {
+  async markBookingReminderSent(bookingId: string, reminder: BookingReminderOffset): Promise<void> {
     return globalLock.acquire(async () => {
       const booking = this.data.bookings.find((item) => item.id === bookingId);
       if (!booking) return;
-      if (reminder === 15) booking.reminder15SentAt = new Date();
+      if (reminder === 1440) booking.reminder1dSentAt = new Date();
+      else if (reminder === 15) booking.reminder15SentAt = new Date();
       else booking.reminder5SentAt = new Date();
       booking.updatedAt = new Date();
       this.persist();

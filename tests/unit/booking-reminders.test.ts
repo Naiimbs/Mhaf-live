@@ -42,3 +42,46 @@ test("past or invalid meeting times are never reminded", () => {
     [],
   );
 });
+
+test("day-before reminder is due 24 hours ahead", () => {
+  assert.deepEqual(
+    getDueBookingReminderOffsets(
+      start,
+      new Date("2029-12-31T10:20:00.000Z"),
+      { oneDay: false, fifteenMinute: false, fiveMinute: false },
+      new Date("2029-12-20T08:00:00.000Z"),
+    ),
+    [1440],
+  );
+});
+
+test("day-before reminder is not sent twice or after its one-hour window", () => {
+  const created = new Date("2029-12-20T08:00:00.000Z");
+  assert.deepEqual(
+    getDueBookingReminderOffsets(start, new Date("2029-12-31T10:20:00.000Z"), { oneDay: true, fifteenMinute: false, fiveMinute: false }, created),
+    [],
+  );
+  assert.deepEqual(
+    getDueBookingReminderOffsets(start, new Date("2029-12-31T11:00:00.000Z"), { oneDay: false, fifteenMinute: false, fiveMinute: false }, created),
+    [],
+  );
+});
+
+test("bookings made less than a day ahead skip the day-before reminder", () => {
+  assert.deepEqual(
+    getDueBookingReminderOffsets(
+      start,
+      new Date("2029-12-31T10:20:00.000Z"),
+      { oneDay: false, fifteenMinute: false, fiveMinute: false },
+      new Date("2029-12-31T10:10:00.000Z"),
+    ),
+    [],
+  );
+});
+
+test("bookings stored before the day-before reminder existed still get minute reminders", () => {
+  assert.deepEqual(
+    getDueBookingReminderOffsets(start, new Date("2030-01-01T09:45:00.000Z"), { fifteenMinute: false, fiveMinute: false }),
+    [15],
+  );
+});
