@@ -1,0 +1,79 @@
+name: AI Team diagnostics
+
+# Read-only: prints a REDACTED summary of the AI Team worker logs and the app's
+# AI Team API errors from the VPS. Changes nothing. The repository is public, so
+# only log levels, messages and error texts are printed, with identities, URLs,
+# emails and long tokens masked.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How many minutes of logs to read"
+        required: false
+        default: "60"
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Redacted AI Team logs
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          set -eu
+          case "$MINUTES" in ''|*[!0-9]*) MINUTES=60 ;; esac
+          PORT="${VPS_PORT:-22}"
+          ssh -i ~/.ssh/id_ed25519 -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "MINUTES='$MINUTES' bash -s" <<'REMOTE'
+          set -u
+          IMAGE="$(docker inspect --format '{{.Config.Image}}' mhaf-ai-worker 2>/dev/null || true)"
+          echo "== Worker container =="
+          docker inspect --format 'status={{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}' mhaf-ai-worker 2>/dev/null || echo "mhaf-ai-worker container not found"
+          echo "== Disk =="
+          df -h / | tail -n 1
+          echo "== Worker env keys present (names only) =="
+          sed -n 's/^\([A-Z_]*\)=.\+$/\1/p' /opt/mhaf-live/ai-worker.env 2>/dev/null | sort | tr '\n' ' '; echo
+          if [ -z "$IMAGE" ]; then exit 0; fi
+          REDACT='
+          const lines=require("node:fs").readFileSync(0,"utf8").split("\n");
+          const mask=s=>String(s)
+            .replace(/https?:\/\/\S+|wss?:\/\/\S+/g,"<url>")
+            .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"<email>")
+            .replace(/host_[\w-]+/g,"host_***")
+            .replace(/\b[A-Za-z0-9_-]{20,}\b/g,"***");
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            let o; try { o = JSON.parse(line); } catch { console.log("[raw]", mask(line).slice(0,300)); continue; }
+            const t = o.time ? new Date(o.time).toISOString().slice(11,19) : "";
+            const lvl = {10:"TRACE",20:"DEBUG",30:"INFO",40:"WARN",50:"ERROR",60:"FATAL"}[o.level] || o.level;
+            const err = o.err ? " | err: " + mask(o.err.type||"") + " " + mask(o.err.message||"") : (o.error ? " | error: " + mask(typeof o.error==="string"?o.error:JSON.stringify(o.error)).slice(0,400) : "");
+            const extra = o.role ? " role=" + mask(o.role) : "";
+            console.log(t, lvl, mask(o.msg||"").slice(0,300) + extra + err);
+          }'
+          echo "== Worker logs (last ${MINUTES} min, redacted) =="
+          docker logs --since "${MINUTES}m" mhaf-ai-worker 2>&1 | tail -n 400 \
+            | docker run -i --rm --network none --entrypoint node "$IMAGE" -e "$REDACT"
+          echo "== App AI Team API errors (last ${MINUTES} min, redacted) =="
+          docker logs --since "${MINUTES}m" mhaf-live 2>&1 | grep -F '[ai-team]' | tail -n 50 \
+            | docker run -i --rm --network none --entrypoint node "$IMAGE" -e "$REDACT"
+          echo "== done =="
+          REMOTE

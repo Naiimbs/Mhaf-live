@@ -612,11 +612,30 @@ export function ActiveRoom({
   const [isLocked, setIsLocked] = React.useState(false);
   const [aiTeamBusy, setAiTeamBusy] = React.useState(false);
   const [aiTeamError, setAiTeamError] = React.useState<string | null>(null);
+  // Visible on phones too (a title tooltip is not): "requested" until an agent joins.
+  const [aiTeamRequestedAt, setAiTeamRequestedAt] = React.useState<number | null>(null);
   const [aiTeamPreset, setAiTeamPreset] = React.useState<"personal" | "product" | "all">("personal");
   const aiParticipants = remoteParticipants.filter(
     (p) => p.isAgent || Boolean(p.attributes?.["mhaf.ai.role"])
   );
   const aiTeamActive = aiParticipants.length > 0;
+
+  React.useEffect(() => {
+    if (!aiTeamRequestedAt) return;
+    if (aiTeamActive) {
+      setAiTeamRequestedAt(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAiTeamRequestedAt(null);
+      setAiTeamError(
+        isFr
+          ? "aucun agent n'a rejoint après 45 s. Le serveur des agents ne répond pas."
+          : "no agent joined after 45 s. The agent server did not respond."
+      );
+    }, 45_000);
+    return () => window.clearTimeout(timer);
+  }, [aiTeamRequestedAt, aiTeamActive, isFr]);
 
   const [chatMessages, setChatMessages] = React.useState<ChatMessage[]>([
     {
@@ -1112,9 +1131,11 @@ export function ActiveRoom({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "AI Team request failed.");
+        throw new Error(data.error || `AI Team request failed (HTTP ${res.status}).`);
       }
+      setAiTeamRequestedAt(aiTeamActive ? null : Date.now());
     } catch (err) {
+      setAiTeamRequestedAt(null);
       setAiTeamError(err instanceof Error ? err.message : "AI Team request failed.");
     } finally {
       setAiTeamBusy(false);
@@ -1677,6 +1698,24 @@ export function ActiveRoom({
           </aside>
         )}
       </main>
+
+      {isHost && !aiTeamActive && (aiTeamError || aiTeamRequestedAt) && (
+        <div
+          role={aiTeamError ? "alert" : "status"}
+          className={`shrink-0 border-t px-4 py-1.5 text-center text-[11px] ${
+            aiTeamError
+              ? "border-red-500/40 bg-red-950/60 text-red-200"
+              : "border-violet-500/30 bg-violet-950/60 text-violet-200"
+          }`}
+        >
+          <Bot className="mr-1 inline h-3 w-3" aria-hidden="true" />
+          {aiTeamError
+            ? `${isFr ? "Équipe IA" : "AI Team"}: ${aiTeamError}`
+            : isFr
+            ? "Équipe IA demandée. Les agents arrivent dans quelques secondes..."
+            : "AI Team requested. Agents are joining in a few seconds..."}
+        </div>
+      )}
 
       {aiTeamActive && (
         <div
