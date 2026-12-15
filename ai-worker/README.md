@@ -119,9 +119,38 @@ or the browser.
 
 ## Deploy
 
+The **Deploy MHAF Live** workflow builds `ghcr.io/naiimbs/mhaf-ai-worker` and
+runs it on the VPS as container `mhaf-ai-worker`, only if
+`/opt/mhaf-live/ai-worker.env` exists. It publishes no ports and never touches
+the app container.
+
+**Setup from a phone (no SSH needed).** In GitHub, Settings → Secrets and
+variables → Actions:
+
+| Kind | Name | Required |
+|---|---|---|
+| Secret | `GOOGLE_API_KEY` | yes, this turns the setup on |
+| Secret | `ANTHROPIC_API_KEY` | no (without it every agent uses Gemini) |
+| Secret | `NOTION_TOKEN` | no (memory mirror + opportunities radar) |
+| Variable | `NOTION_MEMORY_DATA_SOURCE_ID`, `NOTION_RADAR_DATA_SOURCE_ID` | with `NOTION_TOKEN` |
+| Variable | `AI_LLM_PROVIDER` | no, default `rotate` |
+| Variable | `AI_TEAM_ENABLED` | no, default `true` once `GOOGLE_API_KEY` exists |
+
+Then run **Deploy MHAF Live**. The workflow writes `ai-worker.env` on the VPS
+(LiveKit values are reused from the app's `.env`, nothing is printed), sets
+`AI_TEAM_ENABLED` in the app `.env` (with a dated backup), creates
+`/opt/mhaf-live/ai-knowledge` owned by UID 1000, and starts the worker. Without
+`GOOGLE_API_KEY` it changes nothing.
+
+Optional private knowledge files (`*.md`) can still be copied into
+`/opt/mhaf-live/ai-knowledge` over SSH; without them the agents load the host's
+facts from the Notion memory.
+
+Then run **Deploy MHAF Live** again. Local alternative:
+
 ```bash
 docker build -f ai-worker/Dockerfile -t mhaf-ai-worker .
-docker run --env-file ai-worker/.env -v /srv/mhaf-knowledge:/data/knowledge mhaf-ai-worker
+docker run --env-file ai-worker/.env -v "$PWD/ai-worker/knowledge:/data/knowledge" mhaf-ai-worker
 ```
 
 ## Not done yet
