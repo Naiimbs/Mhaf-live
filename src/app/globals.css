@@ -149,3 +149,10 @@ html[data-embed="true"] .embed-tight {
   padding-top: 0.75rem !important;
   padding-bottom: 0.75rem !important;
 }
+
+/* Arabic booking pages: letter spacing and monospace fonts break Arabic letter joining. */
+html[dir="rtl"] .font-mono,
+html[dir="rtl"] [class*="tracking-"] {
+  font-family: inherit;
+  letter-spacing: normal;
+}

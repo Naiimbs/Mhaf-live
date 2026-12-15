@@ -30,6 +30,7 @@ export interface TranslationDictionary {
     bookings: string;
     availability: string;
     settings: string;
+    widget: string;
     signIn: string;
     getStarted: string;
     signOut: string;
@@ -223,6 +224,7 @@ export const translations: Record<Locale, TranslationDictionary> = {
       bookings: "Bookings",
       availability: "Availability",
       settings: "Settings",
+      widget: "Website widget",
       signIn: "Sign In",
       getStarted: "Get Started",
       signOut: "Sign Out",
@@ -415,6 +417,7 @@ export const translations: Record<Locale, TranslationDictionary> = {
       bookings: "Réservations",
       availability: "Disponibilités",
       settings: "Paramètres",
+      widget: "Widget site web",
       signIn: "Connexion",
       getStarted: "Commencer",
       signOut: "Déconnexion",

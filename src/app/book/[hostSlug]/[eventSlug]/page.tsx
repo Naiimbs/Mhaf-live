@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { getLocalDateString } from "@/lib/scheduling/timezone";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
-import { useLanguage } from "@/lib/i18n/language-context";
+import { useBookingLanguage, bookingEmailLocale } from "@/lib/i18n/booking-language";
 import { postToEmbedParent } from "@/lib/embed/booking-embed";
 
 interface SlotItem {
@@ -62,7 +62,7 @@ const COMMON_TIMEZONES = [
 export default function PublicBookingPage() {
   const params = useParams();
   const router = useRouter();
-  const { t, locale, isFr } = useLanguage();
+  const { locale, l, dateLocale } = useBookingLanguage();
   const hostSlug = params.hostSlug as string;
   const eventSlug = params.eventSlug as string;
 
@@ -161,7 +161,7 @@ export default function PublicBookingPage() {
         attendeeName,
         attendeeEmail,
         attendeeNotes: attendeeNotes || null,
-        locale,
+        locale: bookingEmailLocale(locale),
         attendeeTimezone,
       };
 
@@ -206,7 +206,7 @@ export default function PublicBookingPage() {
           <div className="flex items-center gap-3">
             <LanguageToggle variant="compact" />
             <span className="text-xs font-mono text-muted-foreground bg-muted px-2.5 py-1 rounded">
-              {isFr ? "Réservation Autonome" : "Autonomous Scheduling"}
+              {l("Autonomous Scheduling", "Réservation Autonome", "حجز مباشر")}
             </span>
           </div>
         </div>
@@ -220,22 +220,20 @@ export default function PublicBookingPage() {
             <div className="space-y-4">
               <div className="space-y-1">
                 <span className="text-xs uppercase font-mono tracking-wider text-muted-foreground">
-                  {isFr ? "Hôte de la réunion" : "Meeting Host"}
+                  {l("Meeting Host", "Hôte de la réunion", "المضيف")}
                 </span>
                 <h2 className="text-lg font-bold text-foreground">
-                  {hostInfo?.name || (isFr ? "Consultation avec l'hôte" : "Host Consultation")}
+                  {hostInfo?.name || (l("Host Consultation", "Consultation avec l'hôte", "استشارة مع المضيف"))}
                 </h2>
               </div>
 
               <div className="space-y-2">
                 <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
-                  {eventType?.title || (isFr ? "Session de consultation" : "Session Consultation")}
+                  {eventType?.title || (l("Session Consultation", "Session de consultation", "جلسة استشارة"))}
                 </h1>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {eventType?.description ||
-                    (isFr
-                      ? "Sélectionnez un créneau sur le calendrier pour planifier votre visioconférence sécurisée."
-                      : "Select a time slot on the calendar to schedule a high-assurance video consultation.")}
+                    (l("Select a time slot on the calendar to schedule a high-assurance video consultation.", "Sélectionnez un créneau sur le calendrier pour planifier votre visioconférence sécurisée.", "اختر موعدًا من الرزنامة لحجز استشارة فيديو آمنة."))}
                 </p>
               </div>
 
@@ -243,12 +241,12 @@ export default function PublicBookingPage() {
                 <div className="flex items-center gap-2">
                   <Clock className="h-4 w-4 text-primary" />
                   <span>
-                    {eventType?.durationMinutes || 30} {isFr ? "minutes de durée" : "minutes duration"}
+                    {eventType?.durationMinutes || 30} {l("minutes duration", "minutes de durée", "دقيقة")}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-primary" />
-                  <span>{isFr ? "Fuseau hôte : " : "Host Zone: "}{hostInfo?.timezone || "UTC"}</span>
+                  <span>{l("Host Zone: ", "Fuseau hôte : ", "توقيت المضيف: ")}{hostInfo?.timezone || "UTC"}</span>
                 </div>
               </div>
             </div>
@@ -260,7 +258,7 @@ export default function PublicBookingPage() {
                 className="text-xs font-semibold text-foreground flex items-center gap-1.5"
               >
                 <Globe className="h-3.5 w-3.5 text-primary" />
-                {isFr ? "Votre fuseau horaire" : "Your Viewing Timezone"}
+                {l("Your Viewing Timezone", "Votre fuseau horaire", "منطقتك الزمنية")}
               </label>
               <select
                 id="attendee-tz-select"
@@ -312,12 +310,10 @@ export default function PublicBookingPage() {
                 <div>
                   <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                     <Calendar className="h-4 w-4 text-primary" />
-                    {isFr ? "Sélectionnez une date" : "Select a Date"}
+                    {l("Select a Date", "Sélectionnez une date", "اختر التاريخ")}
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {isFr
-                      ? "Choisissez une date selon le calendrier ; les créneaux disponibles s'affichent dans votre fuseau horaire."
-                      : "Choose a date in the host’s timezone; available times are shown in your selected timezone."}
+                    {l("Choose a date in the host’s timezone; available times are shown in your selected timezone.", "Choisissez une date selon le calendrier ; les créneaux disponibles s'affichent dans votre fuseau horaire.", "اختر تاريخًا؛ تظهر المواعيد المتاحة حسب منطقتك الزمنية.")}
                   </p>
 
                   <div className="mt-3 max-w-xs">
@@ -337,23 +333,23 @@ export default function PublicBookingPage() {
 
                 <div>
                   <h3 className="text-base font-bold text-foreground mb-3 flex items-center justify-between">
-                    <span>{isFr ? "Créneaux horaires disponibles" : "Available Time Slots"}</span>
+                    <span>{l("Available Time Slots", "Créneaux horaires disponibles", "المواعيد المتاحة")}</span>
                     <span className="text-xs font-mono font-normal text-muted-foreground">
-                      {slots.filter((slot) => slot.available).length} {isFr ? "disponibles" : "available"}
+                      {slots.filter((slot) => slot.available).length} {l("available", "disponibles", "متاح")}
                     </span>
                   </h3>
 
                   {loadingSlots ? (
                     <div className="py-12 text-center text-xs text-muted-foreground animate-pulse font-mono">
-                      {isFr ? "Recherche des disponibilités en cours..." : "Computing authoritative slot availability..."}
+                      {l("Computing authoritative slot availability...", "Recherche des disponibilités en cours...", "جارٍ البحث عن المواعيد المتاحة...")}
                     </div>
                   ) : slots.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground text-xs space-y-1">
                       <p className="font-semibold text-foreground">
-                        {isFr ? "Aucun créneau disponible pour cette date." : "No available slots on this date."}
+                        {l("No available slots on this date.", "Aucun créneau disponible pour cette date.", "لا توجد مواعيد متاحة في هذا اليوم.")}
                       </p>
                       <p>
-                        {isFr ? "Veuillez sélectionner un autre jour dans le sélecteur ci-dessus." : "Please select another day from the calendar above."}
+                        {l("Please select another day from the calendar above.", "Veuillez sélectionner un autre jour dans le sélecteur ci-dessus.", "يرجى اختيار يوم آخر من الرزنامة أعلاه.")}
                       </p>
                     </div>
                   ) : (
@@ -368,7 +364,7 @@ export default function PublicBookingPage() {
                           }}
                           disabled={!slot.available}
                           aria-disabled={!slot.available}
-                          title={slot.available ? (isFr ? "Disponible" : "Available") : (isFr ? "Indisponible" : "This time is unavailable")}
+                          title={slot.available ? (l("Available", "Disponible", "متاح")) : (l("This time is unavailable", "Indisponible", "هذا الموعد غير متاح"))}
                           className={slot.available
                             ? "px-4 py-2.5 rounded-xl border border-border bg-card hover:border-primary hover:bg-primary/5 text-sm font-semibold text-foreground transition-all flex items-center justify-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-ring"
                             : "px-4 py-2.5 rounded-xl border border-border/60 bg-muted/60 text-sm font-medium text-muted-foreground/60 cursor-not-allowed opacity-60 flex items-center justify-center gap-1.5"}
@@ -387,15 +383,15 @@ export default function PublicBookingPage() {
                 <div className="flex items-center justify-between border-b border-border pb-4">
                   <div>
                     <span className="text-xs uppercase font-mono text-muted-foreground">
-                      {isFr ? "Horaire sélectionné" : "Selected Time"}
+                      {l("Selected Time", "Horaire sélectionné", "الموعد المختار")}
                     </span>
                     <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                       <Clock className="h-4 w-4 text-primary" />
                       {selectedSlot.displayTime} ({attendeeTimezone})
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      {isFr ? "Date : " : "Date: "}
-                      {new Intl.DateTimeFormat(isFr ? "fr-FR" : "en-US", { dateStyle: "full", timeZone: attendeeTimezone }).format(new Date(selectedSlot.startTimeUtc))}
+                      {l("Date: ", "Date : ", "التاريخ: ")}
+                      {new Intl.DateTimeFormat(dateLocale, { dateStyle: "full", timeZone: attendeeTimezone }).format(new Date(selectedSlot.startTimeUtc))}
                     </p>
                   </div>
 
@@ -406,7 +402,7 @@ export default function PublicBookingPage() {
                     className="text-xs gap-1"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
-                    {isFr ? "Changer d'horaire" : "Change Time"}
+                    {l("Change Time", "Changer d'horaire", "تغيير الموعد")}
                   </Button>
                 </div>
 
@@ -416,7 +412,7 @@ export default function PublicBookingPage() {
                       htmlFor="attendee-name-input"
                       className="text-xs font-semibold text-foreground uppercase tracking-wider"
                     >
-                      {isFr ? "Votre nom et prénom *" : "Your Full Name *"}
+                      {l("Your Full Name *", "Votre nom et prénom *", "الاسم واللقب *")}
                     </label>
                     <div className="relative">
                       <User className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
@@ -437,7 +433,7 @@ export default function PublicBookingPage() {
                       htmlFor="attendee-email-input"
                       className="text-xs font-semibold text-foreground uppercase tracking-wider"
                     >
-                      {isFr ? "Adresse e-mail *" : "Email Address *"}
+                      {l("Email Address *", "Adresse e-mail *", "البريد الإلكتروني *")}
                     </label>
                     <div className="relative">
                       <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
@@ -458,7 +454,7 @@ export default function PublicBookingPage() {
                       htmlFor="attendee-notes-input"
                       className="text-xs font-semibold text-foreground uppercase tracking-wider"
                     >
-                      {isFr ? "Notes ou ordre du jour (facultatif)" : "Meeting Notes or Agenda (Optional)"}
+                      {l("Meeting Notes or Agenda (Optional)", "Notes ou ordre du jour (facultatif)", "ملاحظات أو جدول أعمال (اختياري)")}
                     </label>
                     <div className="relative">
                       <FileText className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
@@ -467,7 +463,7 @@ export default function PublicBookingPage() {
                         rows={3}
                         value={attendeeNotes}
                         onChange={(e) => setAttendeeNotes(e.target.value)}
-                        placeholder={isFr ? "Partagez les sujets que vous souhaitez aborder..." : "Please share what you would like to discuss..."}
+                        placeholder={l("Please share what you would like to discuss...", "Partagez les sujets que vous souhaitez aborder...", "شاركنا المواضيع التي تودّ مناقشتها...")}
                         className="w-full rounded-lg border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-ring"
                       />
                     </div>
@@ -480,8 +476,8 @@ export default function PublicBookingPage() {
                     id="confirm-booking-btn"
                   >
                     {submitting
-                      ? (isFr ? "Confirmation en cours..." : "Securing Reservation...")
-                      : (isFr ? "Confirmer et planifier la réunion" : "Confirm & Schedule Meeting")}
+                      ? (l("Securing Reservation...", "Confirmation en cours...", "جارٍ تأكيد الحجز..."))
+                      : (l("Confirm & Schedule Meeting", "Confirmer et planifier la réunion", "تأكيد وحجز الموعد"))}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </form>

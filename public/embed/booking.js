@@ -1,5 +1,5 @@
 /*!
- * mhaf meet — booking widget
+ * mhaf meet - booking widget
  *
  * Lets any visitor of a website book a meeting slot from a host's public
  * booking page, without leaving the site. The booking itself (slots, checks,
@@ -13,8 +13,9 @@
  * Optional attributes:
  *   data-mode       "button" (default, floating button + dialog) or "inline"
  *   data-target     CSS selector of the element that holds the inline widget
- *   data-label      Button text
- *   data-lang       "fr" or "en"
+ *   data-label      Button text (all languages), or data-label-fr / -ar / -en
+ *   data-lang       "auto" (default: follows the page's <html lang>, live),
+ *                   or "fr", "ar", "en" to force one
  *   data-position   "bottom-right" (default) or "bottom-left"
  *   data-color      Button color as #rgb or #rrggbb
  *   data-offset     Distance from the bottom edge in px (default 24)
@@ -52,9 +53,16 @@
     return;
   }
 
-  var docLang = (document.documentElement.lang || navigator.language || "en").toLowerCase();
-  var lang = attr("lang", docLang.indexOf("fr") === 0 ? "fr" : "en");
-  if (lang !== "fr" && lang !== "en") lang = "en";
+  var LANGS = ["en", "fr", "ar"];
+  function normalizeLang(value) {
+    var code = String(value || "").trim().slice(0, 2).toLowerCase();
+    return LANGS.indexOf(code) >= 0 ? code : null;
+  }
+  var forcedLang = normalizeLang(attr("lang", "auto"));
+  function pageLang() {
+    return forcedLang || normalizeLang(document.documentElement.lang) || normalizeLang(navigator.language) || "en";
+  }
+  var lang = pageLang();
   var mode = attr("mode", "button") === "inline" ? "inline" : "button";
   var position = attr("position", "bottom-right") === "bottom-left" ? "bottom-left" : "bottom-right";
   var color = attr("color", "#2563eb");
@@ -63,18 +71,47 @@
   if (!(offset >= 0 && offset <= 400)) offset = 24;
   var hideButton = attr("hide-button", "false") === "true";
 
-  var text = {
-    fr: { button: "Réserver un appel", title: "Réserver un appel", close: "Fermer", loading: "Chargement…" },
-    en: { button: "Book a call", title: "Book a call", close: "Close", loading: "Loading…" },
-  }[lang];
-  var label = attr("label", text.button).slice(0, 60);
+  var TEXT = {
+    fr: { button: "R\u00e9server un appel", close: "Fermer", loading: "Chargement\u2026" },
+    en: { button: "Book a call", close: "Close", loading: "Loading\u2026" },
+    ar: { button: "\u0627\u062d\u062c\u0632 \u0645\u0648\u0639\u062f\u064b\u0627", close: "\u0625\u063a\u0644\u0627\u0642", loading: "\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644\u2026" },
+  };
+  function textFor(code) {
+    var base = TEXT[code];
+    var label = attr("label-" + code, attr("label", base.button)).slice(0, 60);
+    return { button: label, title: label, close: base.close, loading: base.loading };
+  }
+  var text = textFor(lang);
+  var label = text.button;
 
-  var bookingUrl =
-    origin + "/book/" + encodeURIComponent(host) + "/" + encodeURIComponent(eventSlug) + "?embed=1&lang=" + lang;
+  function bookingUrl() {
+    return origin + "/book/" + encodeURIComponent(host) + "/" + encodeURIComponent(eventSlug) + "?embed=1&lang=" + lang;
+  }
+
+  var langListeners = [];
+  function onLangChange(fn) {
+    langListeners.push(fn);
+  }
+  function sendLang(frame) {
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.postMessage({ source: "mhaf-booking-host", type: "set-lang", lang: lang }, origin);
+    }
+  }
+  if (!forcedLang && window.MutationObserver) {
+    // Follow the website when its language switcher changes <html lang>.
+    new MutationObserver(function () {
+      var next = pageLang();
+      if (next === lang) return;
+      lang = next;
+      text = textFor(lang);
+      label = text.button;
+      for (var i = 0; i < langListeners.length; i++) langListeners[i]();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  }
 
   function createFrame(title) {
     var frame = document.createElement("iframe");
-    frame.src = bookingUrl;
+    frame.src = bookingUrl();
     frame.title = title;
     frame.loading = "lazy";
     frame.setAttribute("allow", "clipboard-write");
@@ -120,9 +157,14 @@
       frame.style.minHeight = "480px";
       frame.style.borderRadius = "16px";
       target.appendChild(frame);
+      onLangChange(function () {
+        frame.title = text.title;
+        sendLang(frame);
+      });
       window.addEventListener("message", function (event) {
         if (!fromFrame(event, frame)) return;
-        if (event.data.type === "resize" && typeof event.data.height === "number" && event.data.height > 0) {
+        if (event.data.type === "ready") sendLang(frame);
+        else if (event.data.type === "resize" && typeof event.data.height === "number" && event.data.height > 0) {
           frame.style.height = Math.min(Math.max(event.data.height, 480), 4000) + "px";
         } else if (event.data.type === "booked") {
           announceBooked();
@@ -274,9 +316,28 @@
       el = el.parentNode;
     }
   });
+  function applyText() {
+    buttonText.textContent = label;
+    title.textContent = label;
+    close.setAttribute("aria-label", text.close);
+    loading.textContent = text.loading;
+    var dir = lang === "ar" ? "rtl" : "ltr";
+    button.setAttribute("dir", dir);
+    bar.setAttribute("dir", dir);
+    button.setAttribute("lang", lang);
+    dialog.setAttribute("lang", lang);
+    if (frame) frame.title = text.title;
+  }
+  applyText();
+  onLangChange(function () {
+    applyText();
+    sendLang(frame);
+  });
+
   window.addEventListener("message", function (event) {
     if (!fromFrame(event, frame)) return;
-    if (event.data.type === "booked") announceBooked();
+    if (event.data.type === "ready") sendLang(frame);
+    else if (event.data.type === "booked") announceBooked();
   });
 
   function mount() {
