@@ -612,11 +612,30 @@ export function ActiveRoom({
   const [isLocked, setIsLocked] = React.useState(false);
   const [aiTeamBusy, setAiTeamBusy] = React.useState(false);
   const [aiTeamError, setAiTeamError] = React.useState<string | null>(null);
+  // Visible on phones too (a title tooltip is not): "requested" until an agent joins.
+  const [aiTeamRequestedAt, setAiTeamRequestedAt] = React.useState<number | null>(null);
   const [aiTeamPreset, setAiTeamPreset] = React.useState<"personal" | "product" | "all">("personal");
   const aiParticipants = remoteParticipants.filter(
     (p) => p.isAgent || Boolean(p.attributes?.["mhaf.ai.role"])
   );
   const aiTeamActive = aiParticipants.length > 0;
+
+  React.useEffect(() => {
+    if (!aiTeamRequestedAt) return;
+    if (aiTeamActive) {
+      setAiTeamRequestedAt(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAiTeamRequestedAt(null);
+      setAiTeamError(
+        isFr
+          ? "aucun agent n'a rejoint après 45 s. Le serveur des agents ne répond pas."
+          : "no agent joined after 45 s. The agent server did not respond."
+      );
+    }, 45_000);
+    return () => window.clearTimeout(timer);
+  }, [aiTeamRequestedAt, aiTeamActive, isFr]);
 
   const [chatMessages, setChatMessages] = React.useState<ChatMessage[]>([
     {
@@ -1112,9 +1131,11 @@ export function ActiveRoom({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "AI Team request failed.");
+        throw new Error(data.error || `AI Team request failed (HTTP ${res.status}).`);
       }
+      setAiTeamRequestedAt(aiTeamActive ? null : Date.now());
     } catch (err) {
+      setAiTeamRequestedAt(null);
       setAiTeamError(err instanceof Error ? err.message : "AI Team request failed.");
     } finally {
       setAiTeamBusy(false);
@@ -1678,6 +1699,24 @@ export function ActiveRoom({
         )}
       </main>
 
+      {isHost && !aiTeamActive && (aiTeamError || aiTeamRequestedAt) && (
+        <div
+          role={aiTeamError ? "alert" : "status"}
+          className={`shrink-0 border-t px-4 py-1.5 text-center text-[11px] ${
+            aiTeamError
+              ? "border-red-500/40 bg-red-950/60 text-red-200"
+              : "border-violet-500/30 bg-violet-950/60 text-violet-200"
+          }`}
+        >
+          <Bot className="mr-1 inline h-3 w-3" aria-hidden="true" />
+          {aiTeamError
+            ? `${isFr ? "Équipe IA" : "AI Team"}: ${aiTeamError}`
+            : isFr
+            ? "Équipe IA demandée. Les agents arrivent dans quelques secondes..."
+            : "AI Team requested. Agents are joining in a few seconds..."}
+        </div>
+      )}
+
       {aiTeamActive && (
         <div
           role="status"
@@ -1700,7 +1739,7 @@ export function ActiveRoom({
               onChange={(e) => setAiTeamPreset(e.target.value as "personal" | "product" | "all")}
               disabled={aiTeamBusy}
               aria-label={isFr ? "Choisir l'équipe IA" : "Choose AI team"}
-              className="h-9 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-primary"
+              className="h-9 rounded-md border border-zinc-500 bg-zinc-800 px-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-violet-400"
             >
               <option value="personal">{isFr ? "Mon équipe (4)" : "My team (4)"}</option>
               <option value="product">{isFr ? "Équipe produit (3)" : "Product team (3)"}</option>
@@ -1722,9 +1761,11 @@ export function ActiveRoom({
                   ? "Amine (advisor), Lina (brand), Hédi (talent manager), Rim (opportunities)"
                   : "Amine, Nour, Yasmine, Karim, Lina, Hédi, Rim")
               }
-              className={`h-9 text-xs gap-1.5 border-zinc-700 ${
-                aiTeamActive ? "bg-violet-600/20 text-violet-300 border-violet-500/40" : "text-zinc-300"
-              } ${aiTeamError ? "border-red-500/60" : ""}`}
+              className={`h-9 text-xs font-semibold gap-1.5 focus-visible:ring-2 focus-visible:ring-violet-300 ${
+                aiTeamActive
+                  ? "bg-zinc-800 text-white border-violet-400 hover:bg-zinc-700 hover:text-white"
+                  : "bg-violet-700 text-white border-violet-700 hover:bg-violet-600 hover:text-white"
+              } ${aiTeamError ? "!border-red-400" : ""}`}
             >
               {aiTeamBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}
               <span>
