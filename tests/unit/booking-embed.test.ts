@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { buildBookingFrameAncestors } from "../../next.config.mjs";
 import { clampEmbedHeight, isEmbeddedWindow } from "../../src/lib/embed/booking-embed.ts";
 
@@ -40,7 +41,7 @@ test("reported iframe heights are bounded", () => {
 });
 
 test("widget script checks slugs and only trusts messages from its own frame", () => {
-  const source = readFileSync(new URL("../../public/embed/booking.js", import.meta.url), "utf8");
+  const source = readFileSync(path.join(process.cwd(), "public/embed/booking.js"), "utf8");
   assert.match(source, /SLUG\.test\(host\)/);
   assert.match(source, /event\.origin === origin/);
   assert.match(source, /event\.source === frame\.contentWindow/);
