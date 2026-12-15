@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { EARLY_JOIN_MINUTES, getJoinWindowState } from "@/lib/scheduling/join-window";
 import { randomUUID } from "crypto";
 import { AccessToken } from "livekit-server-sdk";
 import { db } from "@/lib/db";
@@ -50,23 +51,19 @@ async function handleConnectionDetails({ roomUid, requestedName }: TokenMintRequ
   );
   const enforceTimeWindow = process.env.ENFORCE_MEETING_TIME_WINDOW !== "false";
   if (enforceTimeWindow) {
-    const now = Date.now();
-    const startTimeMs = new Date(startTime).getTime();
-    const endTimeMs = new Date(endTime).getTime();
-    const earlyJoinBufferMs = 15 * 60 * 1000;
-    const lateJoinBufferMs = isInstantMeeting ? 0 : 60 * 60 * 1000;
+    const windowState = getJoinWindowState(new Date(startTime), new Date(endTime), new Date(), { instant: isInstantMeeting });
 
-    if (!isInstantMeeting && now < startTimeMs - earlyJoinBufferMs) {
+    if (windowState.status === "too-early") {
       return NextResponse.json(
         {
-          error: "Meeting room is not open yet. Participants may join starting 15 minutes prior to the scheduled start time.",
-          joinableAt: new Date(startTimeMs - earlyJoinBufferMs).toISOString(),
+          error: `Meeting room is not open yet. Participants may join starting ${EARLY_JOIN_MINUTES} minutes prior to the scheduled start time.`,
+          joinableAt: windowState.opensAt.toISOString(),
           scheduledStart: startTime,
         },
         { status: 403 }
       );
     }
-    if (now > endTimeMs + lateJoinBufferMs) {
+    if (windowState.status === "ended") {
       return NextResponse.json(
         { error: "This meeting session has concluded and the room is closed.", scheduledEnd: endTime },
         { status: 410 }

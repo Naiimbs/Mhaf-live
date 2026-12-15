@@ -49,6 +49,7 @@ export default async function BookingConfirmationPage({
         confirmationEmailError: booking.confirmationEmailError,
       }}
       host={host ? { name: host.name, email: host.email, timezone: host.timezone } : null}
+      enforceJoinWindow={process.env.ENFORCE_MEETING_TIME_WINDOW !== "false"}
     />
   );
 }

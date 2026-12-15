@@ -8,6 +8,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useBookingLanguage } from "@/lib/i18n/booking-language";
 import { useIsEmbedded } from "@/components/embed-bridge";
+import { EARLY_JOIN_MINUTES, getJoinWindowState, type JoinWindowState } from "@/lib/scheduling/join-window";
 
 interface ConfirmationViewProps {
   booking: {
@@ -25,14 +26,28 @@ interface ConfirmationViewProps {
     email: string;
     timezone?: string;
   } | null;
+  /** Mirrors the server rule in /api/connection-details (ENFORCE_MEETING_TIME_WINDOW). */
+  enforceJoinWindow?: boolean;
 }
 
-export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
+export function ConfirmationView({ booking, host, enforceJoinWindow = true }: ConfirmationViewProps) {
   const { isFr, isAr, l, dateLocale } = useBookingLanguage();
   const embedded = useIsEmbedded();
   const start = new Date(booking.startTime);
   const end = new Date(booking.endTime);
   const [activeTz, setActiveTz] = React.useState<string>(() => host?.timezone || "Europe/Paris");
+
+  // Computed in the browser only (its clock decides), then refreshed so the
+  // button appears by itself when the room opens.
+  const [joinState, setJoinState] = React.useState<JoinWindowState | null>(null);
+  React.useEffect(() => {
+    const update = () =>
+      setJoinState(enforceJoinWindow ? getJoinWindowState(start, end, new Date()) : { status: "open" });
+    update();
+    const timer = window.setInterval(update, 30_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booking.startTime, booking.endTime, enforceJoinWindow]);
 
   React.useEffect(() => {
     try {
@@ -42,7 +57,7 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
   }, []);
 
   return (
-    <div className="min-h-screen embed-auto-height bg-background text-foreground flex flex-col">
+    <div className="min-h-screen embed-auto-height bg-background text-foreground flex flex-col" data-booking-start={start.toISOString()}>
       {/* Top Header */}
       <header className="embed-hide border-b border-border bg-card/80 backdrop-blur-md px-4 py-3">
         <div className="container max-w-3xl mx-auto flex items-center justify-between">
@@ -186,28 +201,59 @@ export function ConfirmationView({ booking, host }: ConfirmationViewProps) {
             </div>
           </div>
 
-          {/* Join Meeting Action */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-sm font-bold text-foreground">
-                {l("Ready for your call?", "Prêt pour votre rendez-vous ?", "جاهز لموعدك؟")}
+          {/* Join Meeting Action: only while the room is open (15 min before → 1 h after) */}
+          {joinState?.status === "open" && (
+            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-bold text-foreground">
+                  {l("Ready for your call?", "Prêt pour votre rendez-vous ?", "جاهز لموعدك؟")}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {l("Enter the PreJoin room to test your camera, microphone, and audio levels.", "Entrez dans la salle d'attente pour tester votre caméra, microphone et volume sonore.", "ادخل قاعة الانتظار لتجربة الكاميرا والميكروفون والصوت.")}
+                </p>
+              </div>
+              <Button asChild size="default" className="gap-2 shadow-sm shrink-0 font-bold" id="enter-room-btn">
+                <Link
+                  href={`/rooms/${booking.uid}`}
+                  // Inside the website widget, open the room in a new tab instead of inside the small frame.
+                  target={embedded ? "_blank" : undefined}
+                  rel={embedded ? "noopener" : undefined}
+                >
+                  <Video className="h-4 w-4" />
+                  <span>{l("Enter PreJoin Room", "Entrer dans le salon", "دخول قاعة الانتظار")}</span>
+                </Link>
+              </Button>
+            </div>
+          )}
+
+          {joinState?.status === "too-early" && (
+            <div id="room-opens-notice" className="rounded-2xl border border-border bg-muted/30 p-6 space-y-1">
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
+                {l("The meeting room opens soon before your call", "La salle ouvrira peu avant votre rendez-vous", "تُفتح قاعة الاجتماع قبيل موعدك")}
               </h2>
               <p className="text-xs text-muted-foreground">
-                {l("Enter the PreJoin room to test your camera, microphone, and audio levels.", "Entrez dans la salle d'attente pour tester votre caméra, microphone et volume sonore.", "ادخل قاعة الانتظار لتجربة الكاميرا والميكروفون والصوت.")}
+                {l("You can enter from", "Vous pourrez entrer à partir du", "يمكنك الدخول ابتداءً من")}{" "}
+                <strong className="text-foreground">
+                  {joinState.opensAt.toLocaleString(dateLocale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: activeTz })}
+                </strong>{" "}
+                ({l(`${EARLY_JOIN_MINUTES} min before the start`, `${EARLY_JOIN_MINUTES} min avant le début`, `قبل ${EARLY_JOIN_MINUTES} دقيقة من البداية`)}).{" "}
+                {l(
+                  "The join link is in your confirmation email, and we will remind you the day before and just before.",
+                  "Le lien est dans votre e-mail de confirmation, et nous vous le rappellerons la veille et juste avant.",
+                  "رابط الدخول موجود في بريد التأكيد، وسنذكّرك به قبل يوم وقبيل الموعد.",
+                )}
               </p>
             </div>
-            <Button asChild size="default" className="gap-2 shadow-sm shrink-0 font-bold" id="enter-room-btn">
-              <Link
-                href={`/rooms/${booking.uid}`}
-                // Inside the website widget, open the room in a new tab instead of inside the small frame.
-                target={embedded ? "_blank" : undefined}
-                rel={embedded ? "noopener" : undefined}
-              >
-                <Video className="h-4 w-4" />
-                <span>{l("Enter PreJoin Room", "Entrer dans le salon", "دخول قاعة الانتظار")}</span>
-              </Link>
-            </Button>
-          </div>
+          )}
+
+          {joinState?.status === "ended" && (
+            <div id="room-closed-notice" className="rounded-2xl border border-border bg-muted/30 p-6">
+              <p className="text-sm text-muted-foreground">
+                {l("This meeting has ended and its room is closed.", "Cette réunion est terminée et sa salle est fermée.", "انتهى هذا الاجتماع وأُغلقت قاعته.")}
+              </p>
+            </div>
+          )}
 
           {/* Action buttons */}
           <div className="flex items-center justify-between pt-4 border-t border-border">
