@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getCurrentHost } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { WidgetBuilder } from "./widget-builder";
+import { getWidgetSitesOverview } from "@/lib/embed/widget-sites-server";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,11 @@ export default async function WidgetPage() {
     appUrl = `${proto}://${hostHeader}`;
   }
 
+  const sites = await getWidgetSitesOverview(host);
+
   return (
     <WidgetBuilder
+      sites={sites}
       hostId={host.id}
       appUrl={appUrl}
       eventTypes={eventTypes.map((eventType) => ({ slug: eventType.slug, title: eventType.title }))}

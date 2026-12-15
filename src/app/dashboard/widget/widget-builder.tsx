@@ -11,17 +11,20 @@ import {
   type WidgetMode,
   type WidgetPosition,
 } from "@/lib/embed/widget-snippet";
+import type { WidgetSitesOverview } from "@/lib/embed/widget-sites-server";
+import { WidgetSitesPanel } from "./widget-sites-panel";
 
 interface WidgetBuilderProps {
   hostId: string;
   appUrl: string;
   eventTypes: Array<{ slug: string; title: string }>;
+  sites: WidgetSitesOverview;
 }
 
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const labelCls = "block text-xs font-semibold text-muted-foreground mb-1.5";
 
-export function WidgetBuilder({ hostId, appUrl, eventTypes }: WidgetBuilderProps) {
+export function WidgetBuilder({ hostId, appUrl, eventTypes, sites }: WidgetBuilderProps) {
   const { isFr } = useLanguage();
   const tr = (en: string, fr: string) => (isFr ? fr : en);
 
@@ -108,11 +111,13 @@ export function WidgetBuilder({ hostId, appUrl, eventTypes }: WidgetBuilderProps
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           {tr(
-            "Let visitors book you from any website. Customize it, then paste the code before </body>.",
-            "Vos visiteurs réservent depuis n'importe quel site. Personnalisez-le, puis collez le code avant </body>.",
+            "Let visitors book you from your websites. Add them below, customize the widget, then paste the code before </body>.",
+            "Vos visiteurs réservent depuis vos sites. Ajoutez-les ci-dessous, personnalisez le widget, puis collez le code avant </body>.",
           )}
         </p>
       </div>
+
+      <WidgetSitesPanel initial={sites} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <form className="space-y-4 rounded-2xl border border-border bg-card p-5" onSubmit={(e) => e.preventDefault()}>
