@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getLocalDateString } from "@/lib/scheduling/timezone";
+import { checkBookingDate } from "@/lib/scheduling/booking-date";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useBookingLanguage, bookingEmailLocale } from "@/lib/i18n/booking-language";
@@ -53,6 +54,10 @@ const COMMON_TIMEZONES = [
   "America/Denver",
   "America/Los_Angeles",
   "America/Montreal",
+  "Africa/Cairo",
+  "Asia/Riyadh",
+  "Asia/Qatar",
+  "Asia/Kuwait",
   "Asia/Dubai",
   "Asia/Singapore",
   "Asia/Tokyo",
@@ -71,6 +76,9 @@ export default function PublicBookingPage() {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     return addIsoDays(getLocalDateString(new Date(), timezone), 1);
   });
+  // What the date field shows; selectedDate only takes complete, valid values.
+  const [dateInput, setDateInput] = React.useState<string>(selectedDate);
+  const [dateHint, setDateHint] = React.useState<"past" | null>(null);
   const userSelectedDate = React.useRef(false);
   const initializedHostDate = React.useRef(false);
   const [attendeeTimezone, setAttendeeTimezone] = React.useState("UTC");
@@ -90,6 +98,8 @@ export default function PublicBookingPage() {
   const [conflictError, setConflictError] = React.useState<string | null>(null);
   const [generalError, setGeneralError] = React.useState<string | null>(null);
 
+  const minBookingDate = getLocalDateString(new Date(), hostInfo?.timezone || "UTC");
+
   // Auto-detect browser timezone
   React.useEffect(() => {
     try {
@@ -106,6 +116,7 @@ export default function PublicBookingPage() {
 
     setLoadingSlots(true);
     setConflictError(null);
+    setGeneralError(null);
     setSelectedSlot(null);
 
     try {
@@ -120,23 +131,31 @@ export default function PublicBookingPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.error || "Failed to load slots for this date.");
+        // A date the API could not read gets plain words instead of the API's message.
+        throw new Error(
+          !data.error || /date/i.test(data.error)
+            ? l("We couldn't load times for this date. Please try another day.", "Impossible de charger les créneaux de cette date. Essayez un autre jour.", "تعذّر تحميل المواعيد لهذا اليوم. جرّب يومًا آخر.")
+            : data.error
+        );
       }
 
       setHostInfo(data.host);
       if (!initializedHostDate.current) {
         initializedHostDate.current = true;
         if (!userSelectedDate.current) {
-          setSelectedDate(addIsoDays(getLocalDateString(new Date(), data.host.timezone || "UTC"), 1));
+          const hostDate = addIsoDays(getLocalDateString(new Date(), data.host.timezone || "UTC"), 1);
+          setSelectedDate(hostDate);
+          setDateInput(hostDate);
         }
       }
       setEventType(data.eventType);
       setSlots(data.slots || []);
     } catch (err: any) {
-      setGeneralError(err.message || "An error occurred fetching slots.");
+      setGeneralError(err.message || l("We couldn't load times for this date. Please try another day.", "Impossible de charger les créneaux de cette date. Essayez un autre jour.", "تعذّر تحميل المواعيد لهذا اليوم. جرّب يومًا آخر."));
     } finally {
       setLoadingSlots(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostSlug, eventSlug, selectedDate, attendeeTimezone]);
 
   React.useEffect(() => {
@@ -176,20 +195,20 @@ export default function PublicBookingPage() {
       if (!res.ok) {
         if (res.status === 409) {
           setConflictError(
-            data.error || "This time slot was just booked by another attendee. Please select a different time slot."
+            data.error || l("Someone just booked this time. Please pick another one.", "Ce créneau vient d'être réservé. Choisissez-en un autre.", "تم حجز هذا الموعد للتو. يرجى اختيار موعد آخر.")
           );
           // Refresh slots so conflicted slot disappears
           fetchSlots();
           return;
         }
-        throw new Error(data.error || "Booking failed.");
+        throw new Error(data.error || l("The booking didn't go through. Please try again.", "La réservation n'a pas abouti. Veuillez réessayer.", "لم يكتمل الحجز. يرجى المحاولة مرة أخرى."));
       }
 
       // Success -> Redirect to confirmation (and tell the website widget, if any)
       postToEmbedParent({ type: "booked" });
       router.push(`/book/confirmation/${data.booking.uid}`);
     } catch (err: any) {
-      setGeneralError(err.message || "An unexpected error occurred.");
+      setGeneralError(err.message || l("The booking didn't go through. Please try again.", "La réservation n'a pas abouti. Veuillez réessayer.", "لم يكتمل الحجز. يرجى المحاولة مرة أخرى."));
     } finally {
       setSubmitting(false);
     }
@@ -205,9 +224,6 @@ export default function PublicBookingPage() {
           </Link>
           <div className="flex items-center gap-3">
             <LanguageToggle variant="compact" />
-            <span className="text-xs font-mono text-muted-foreground bg-muted px-2.5 py-1 rounded">
-              {l("Autonomous Scheduling", "Réservation Autonome", "حجز مباشر")}
-            </span>
           </div>
         </div>
       </header>
@@ -222,33 +238,48 @@ export default function PublicBookingPage() {
                 <span className="text-xs uppercase font-mono tracking-wider text-muted-foreground">
                   {l("Meeting Host", "Hôte de la réunion", "المضيف")}
                 </span>
-                <h2 className="text-lg font-bold text-foreground">
-                  {hostInfo?.name || (l("Host Consultation", "Consultation avec l'hôte", "استشارة مع المضيف"))}
-                </h2>
+                {hostInfo ? (
+                  <h2 className="text-lg font-bold text-foreground">
+                    {hostInfo.name || l("Your host", "Votre hôte", "المضيف")}
+                  </h2>
+                ) : (
+                  <div className="h-6 w-40 rounded bg-muted animate-pulse" aria-hidden="true" />
+                )}
               </div>
 
-              <div className="space-y-2">
-                <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
-                  {eventType?.title || (l("Session Consultation", "Session de consultation", "جلسة استشارة"))}
-                </h1>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {eventType?.description ||
-                    (l("Select a time slot on the calendar to schedule a high-assurance video consultation.", "Sélectionnez un créneau sur le calendrier pour planifier votre visioconférence sécurisée.", "اختر موعدًا من الرزنامة لحجز استشارة فيديو آمنة."))}
-                </p>
-              </div>
+              {eventType ? (
+                <>
+                  <div className="space-y-2">
+                    <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{eventType.title}</h1>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {eventType.description ||
+                        l("Pick a time below to book a video call.", "Choisissez un créneau pour réserver un appel vidéo.", "اختر موعدًا لحجز مكالمة فيديو.")}
+                    </p>
+                  </div>
 
-              <div className="flex flex-col gap-2 pt-2 text-xs text-muted-foreground font-mono">
-                <div className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-primary" />
-                  <span>
-                    {eventType?.durationMinutes || 30} {l("minutes duration", "minutes de durée", "دقيقة")}
-                  </span>
+                  <div className="flex flex-col gap-2 pt-2 text-xs text-muted-foreground font-mono">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-primary" />
+                      <span>
+                        {eventType.durationMinutes} {l("minutes", "minutes", "دقيقة")}
+                      </span>
+                    </div>
+                    {hostInfo?.timezone && (
+                      <div className="flex items-center gap-2">
+                        <Globe className="h-4 w-4 text-primary" />
+                        <span>{l("Host's time zone: ", "Fuseau horaire de l'hôte : ", "توقيت المضيف: ")}{hostInfo.timezone}</span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-3" aria-busy="true" aria-label={l("Loading", "Chargement", "جارٍ التحميل")}>
+                  <div className="h-8 w-3/4 rounded bg-muted animate-pulse" />
+                  <div className="h-3 w-full rounded bg-muted animate-pulse" />
+                  <div className="h-3 w-5/6 rounded bg-muted animate-pulse" />
+                  <div className="h-3 w-1/3 rounded bg-muted animate-pulse" />
                 </div>
-                <div className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-primary" />
-                  <span>{l("Host Zone: ", "Fuseau hôte : ", "توقيت المضيف: ")}{hostInfo?.timezone || "UTC"}</span>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Timezone Selector for Attendee */}
@@ -288,7 +319,7 @@ export default function PublicBookingPage() {
               >
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <span className="font-bold">Reservation Conflict</span>
+                  <span className="font-bold">{l("This time is no longer free", "Ce créneau n'est plus libre", "هذا الموعد لم يعد متاحًا")}</span>
                   <p>{conflictError}</p>
                 </div>
               </div>
@@ -313,21 +344,44 @@ export default function PublicBookingPage() {
                     {l("Select a Date", "Sélectionnez une date", "اختر التاريخ")}
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {l("Choose a date in the host’s timezone; available times are shown in your selected timezone.", "Choisissez une date selon le calendrier ; les créneaux disponibles s'affichent dans votre fuseau horaire.", "اختر تاريخًا؛ تظهر المواعيد المتاحة حسب منطقتك الزمنية.")}
+                    {l("Dates follow the host's time zone. Times are shown in ", "Les dates suivent le fuseau de l'hôte. Les horaires sont affichés en ", "تتبع التواريخ توقيت المضيف، وتظهر المواعيد بتوقيت ")}{attendeeTimezone}.
                   </p>
 
                   <div className="mt-3 max-w-xs">
                     <input
                       type="date"
                       id="booking-date-picker"
-                      value={selectedDate}
-                      min={getLocalDateString(new Date(), hostInfo?.timezone || "UTC")}
+                      value={dateInput}
+                      min={minBookingDate}
+                      aria-label={l("Date", "Date", "التاريخ")}
+                      aria-describedby={dateHint ? "booking-date-hint" : undefined}
+                      aria-invalid={dateHint ? true : undefined}
                       onChange={(e) => {
-                        userSelectedDate.current = true;
-                        setSelectedDate(e.target.value);
+                        const value = e.target.value;
+                        setDateInput(value);
+                        const check = checkBookingDate(value, minBookingDate);
+                        if (check === "ok") {
+                          userSelectedDate.current = true;
+                          setDateHint(null);
+                          setSelectedDate(value);
+                        } else {
+                          // Partial values arrive while typing; wait for a full date.
+                          setDateHint(check === "past" ? "past" : null);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (checkBookingDate(dateInput, minBookingDate) !== "ok") {
+                          setDateInput(selectedDate);
+                          setDateHint(null);
+                        }
                       }}
                       className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-ring"
                     />
+                    {dateHint === "past" && (
+                      <p id="booking-date-hint" className="mt-1.5 text-xs text-destructive">
+                        {l("That day has passed. Please pick a later date.", "Ce jour est passé. Choisissez une date ultérieure.", "هذا اليوم قد مضى. يرجى اختيار تاريخ لاحق.")}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -341,7 +395,7 @@ export default function PublicBookingPage() {
 
                   {loadingSlots ? (
                     <div className="py-12 text-center text-xs text-muted-foreground animate-pulse font-mono">
-                      {l("Computing authoritative slot availability...", "Recherche des disponibilités en cours...", "جارٍ البحث عن المواعيد المتاحة...")}
+                      {l("Loading available times...", "Chargement des créneaux...", "جارٍ تحميل المواعيد المتاحة...")}
                     </div>
                   ) : slots.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground text-xs space-y-1">
@@ -349,7 +403,7 @@ export default function PublicBookingPage() {
                         {l("No available slots on this date.", "Aucun créneau disponible pour cette date.", "لا توجد مواعيد متاحة في هذا اليوم.")}
                       </p>
                       <p>
-                        {l("Please select another day from the calendar above.", "Veuillez sélectionner un autre jour dans le sélecteur ci-dessus.", "يرجى اختيار يوم آخر من الرزنامة أعلاه.")}
+                        {l("Try another day using the date field above.", "Essayez un autre jour avec le champ de date ci-dessus.", "جرّب يومًا آخر من حقل التاريخ أعلاه.")}
                       </p>
                     </div>
                   ) : (
@@ -364,10 +418,11 @@ export default function PublicBookingPage() {
                           }}
                           disabled={!slot.available}
                           aria-disabled={!slot.available}
+                          aria-label={`${slot.displayTime}, ${new Intl.DateTimeFormat(dateLocale, { dateStyle: "full", timeZone: attendeeTimezone }).format(new Date(slot.startTimeUtc))}, ${attendeeTimezone}${slot.available ? "" : `, ${l("unavailable", "indisponible", "غير متاح")}`}`}
                           title={slot.available ? (l("Available", "Disponible", "متاح")) : (l("This time is unavailable", "Indisponible", "هذا الموعد غير متاح"))}
                           className={slot.available
                             ? "px-4 py-2.5 rounded-xl border border-border bg-card hover:border-primary hover:bg-primary/5 text-sm font-semibold text-foreground transition-all flex items-center justify-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-ring"
-                            : "px-4 py-2.5 rounded-xl border border-border/60 bg-muted/60 text-sm font-medium text-muted-foreground/60 cursor-not-allowed opacity-60 flex items-center justify-center gap-1.5"}
+                            : "px-4 py-2.5 rounded-xl border border-border/60 bg-muted/60 text-sm font-medium text-muted-foreground/60 line-through cursor-not-allowed opacity-60 flex items-center justify-center gap-1.5"}
                         >
                           <Clock className={`h-3.5 w-3.5 ${slot.available ? "text-primary" : "text-muted-foreground/50"}`} />
                           <span>{slot.displayTime}</span>
@@ -387,7 +442,7 @@ export default function PublicBookingPage() {
                     </span>
                     <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                       <Clock className="h-4 w-4 text-primary" />
-                      {selectedSlot.displayTime} ({attendeeTimezone})
+                      {selectedSlot.displayTime}–{new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: attendeeTimezone }).format(new Date(selectedSlot.endTimeUtc))} ({attendeeTimezone})
                     </h3>
                     <p className="text-xs text-muted-foreground">
                       {l("Date: ", "Date : ", "التاريخ: ")}
@@ -422,7 +477,8 @@ export default function PublicBookingPage() {
                         required
                         value={attendeeName}
                         onChange={(e) => setAttendeeName(e.target.value)}
-                        placeholder="Sarah Connor"
+                        autoComplete="name"
+                        placeholder={l("First and last name", "Prénom et nom", "الاسم واللقب")}
                         className="w-full rounded-lg border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-ring"
                       />
                     </div>
@@ -443,7 +499,8 @@ export default function PublicBookingPage() {
                         required
                         value={attendeeEmail}
                         onChange={(e) => setAttendeeEmail(e.target.value)}
-                        placeholder="sarah@example.com"
+                        autoComplete="email"
+                        placeholder={l("you@example.com", "vous@exemple.com", "you@example.com")}
                         className="w-full rounded-lg border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-ring"
                       />
                     </div>
@@ -476,10 +533,17 @@ export default function PublicBookingPage() {
                     id="confirm-booking-btn"
                   >
                     {submitting
-                      ? (l("Securing Reservation...", "Confirmation en cours...", "جارٍ تأكيد الحجز..."))
+                      ? (l("Booking...", "Réservation en cours...", "جارٍ الحجز..."))
                       : (l("Confirm & Schedule Meeting", "Confirmer et planifier la réunion", "تأكيد وحجز الموعد"))}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
+                  <p className="text-xs text-muted-foreground text-center">
+                    {l(
+                      "You'll get a confirmation email with the link to join. It opens in your browser, with nothing to install.",
+                      "Vous recevrez un e-mail de confirmation avec le lien pour rejoindre. Il s'ouvre dans votre navigateur, sans rien à installer.",
+                      "ستصلك رسالة تأكيد بالبريد الإلكتروني فيها رابط الانضمام. يفتح في المتصفح دون الحاجة إلى تثبيت أي شيء."
+                    )}
+                  </p>
                 </form>
               </div>
             )}
