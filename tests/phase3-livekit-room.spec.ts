@@ -165,8 +165,20 @@ test.describe("LiveKit rooms and meeting lifecycle", () => {
     await expect(page.getByRole("link", { name: "Back to Homepage" })).toBeVisible();
   });
 
-  test("booking confirmation links to its associated meeting room", async ({ page }) => {
+  test("booking confirmation hides the room button until the room opens", async ({ page }) => {
     await page.goto(`/book/confirmation/${bookingUid}`);
+    await expect(page.locator("h1")).toContainText("You're Scheduled!");
+    await expect(page.locator("#room-opens-notice")).toBeVisible();
+    await expect(page.locator("#enter-room-btn")).toHaveCount(0);
+  });
+
+  test("booking confirmation links to its associated meeting room once it opens", async ({ page }) => {
+    // Move the browser clock to 10 minutes before the booking start: the button shows.
+    await page.goto(`/book/confirmation/${bookingUid}`);
+    const startIso = await page.evaluate(() => document.querySelector("[data-booking-start]")?.getAttribute("data-booking-start"));
+    expect(startIso).toBeTruthy();
+    await page.clock.install({ time: new Date(new Date(startIso!).getTime() - 10 * 60_000) });
+    await page.reload();
     await expect(page.locator("h1")).toContainText("You're Scheduled!");
     const enterButton = page.locator("#enter-room-btn");
     await expect(enterButton).toBeVisible();
