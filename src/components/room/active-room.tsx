@@ -28,6 +28,8 @@ import {
   PinOff,
   Maximize2,
   Minimize2,
+  Bot,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand-logo";
@@ -63,6 +65,8 @@ interface ActiveRoomProps {
   roomName: string;
   displayName: string;
   isHost: boolean;
+  /** Server says the AI Team feature is on and this user is the host. */
+  aiTeamEnabled?: boolean;
   expectedInviteeName?: string;
   initialAudioEnabled: boolean;
   initialVideoEnabled: boolean;
@@ -174,6 +178,7 @@ function RemoteParticipantTile({
   }, [participant]);
 
   const pName = participant.name || participant.identity || "Guest";
+  const isAiAgent = participant.isAgent || Boolean(participant.attributes?.["mhaf.ai.role"]);
 
   return (
     <div
@@ -207,6 +212,15 @@ function RemoteParticipantTile({
 
       {/* Participant Name Badge (Teams Style) */}
       <div className="absolute bottom-3 left-3 z-20 flex items-center gap-2 bg-black/65 backdrop-blur-md px-2.5 py-1 rounded-lg text-xs font-mono text-zinc-200 border border-white/10 shadow-md">
+        {isAiAgent && (
+          <span
+            className="flex items-center gap-1 rounded bg-violet-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white"
+            title="AI participant"
+          >
+            <Bot className="h-3 w-3" aria-hidden="true" />
+            AI
+          </span>
+        )}
         <span>{pName}</span>
         {isAudioMuted ? (
           <MicOff className="h-3 w-3 text-red-400" />
@@ -578,6 +592,7 @@ export function ActiveRoom({
   roomName,
   displayName,
   isHost,
+  aiTeamEnabled = false,
   expectedInviteeName,
   initialAudioEnabled,
   initialVideoEnabled,
@@ -595,6 +610,13 @@ export function ActiveRoom({
   const [participantsCount, setParticipantsCount] = React.useState(1);
   const [remoteParticipants, setRemoteParticipants] = React.useState<RemoteParticipant[]>([]);
   const [isLocked, setIsLocked] = React.useState(false);
+  const [aiTeamBusy, setAiTeamBusy] = React.useState(false);
+  const [aiTeamError, setAiTeamError] = React.useState<string | null>(null);
+  const [aiTeamPreset, setAiTeamPreset] = React.useState<"personal" | "product" | "all">("personal");
+  const aiParticipants = remoteParticipants.filter(
+    (p) => p.isAgent || Boolean(p.attributes?.["mhaf.ai.role"])
+  );
+  const aiTeamActive = aiParticipants.length > 0;
 
   const [chatMessages, setChatMessages] = React.useState<ChatMessage[]>([
     {
@@ -843,6 +865,10 @@ export function ActiveRoom({
           updateRemoteParticipants();
           playUserJoinSound();
         });
+        room.on(RoomEvent.ParticipantAttributesChanged, () => {
+          updateRemoteParticipants();
+        });
+
         room.on(RoomEvent.ParticipantDisconnected, () => {
           updateRemoteParticipants();
           playUserLeaveSound();
@@ -1071,6 +1097,28 @@ export function ActiveRoom({
     }
 
     setMessageInput("");
+  };
+
+  const toggleAiTeam = async () => {
+    const localIdentity = roomRef.current?.localParticipant?.identity;
+    if (!localIdentity || aiTeamBusy) return;
+    setAiTeamBusy(true);
+    setAiTeamError(null);
+    try {
+      const res = await fetch(`/api/meetings/${encodeURIComponent(roomName)}/ai-team`, {
+        method: aiTeamActive ? "DELETE" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: aiTeamActive ? undefined : JSON.stringify({ hostIdentity: localIdentity, team: aiTeamPreset }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "AI Team request failed.");
+      }
+    } catch (err) {
+      setAiTeamError(err instanceof Error ? err.message : "AI Team request failed.");
+    } finally {
+      setAiTeamBusy(false);
+    }
   };
 
   const handleLeave = () => {
@@ -1630,10 +1678,62 @@ export function ActiveRoom({
         )}
       </main>
 
+      {aiTeamActive && (
+        <div
+          role="status"
+          className="shrink-0 border-t border-violet-500/30 bg-violet-950/60 px-4 py-1.5 text-center text-[11px] text-violet-200"
+        >
+          <Bot className="mr-1 inline h-3 w-3" aria-hidden="true" />
+          {isFr
+            ? `${aiParticipants.length} participant(s) IA dans la réunion. Ils écoutent uniquement l'hôte et ne sont pas des humains.`
+            : `${aiParticipants.length} AI participant(s) in this meeting. They listen to the host only and are not humans.`}
+        </div>
+      )}
+
       {/* Bottom Floating Control Bar */}
       <footer className="h-18 border-t border-zinc-800 bg-zinc-900 px-4 py-3 flex items-center justify-between shrink-0">
         {/* Host Moderation Controls */}
         <div className="flex items-center gap-2">
+          {isHost && aiTeamEnabled && !aiTeamActive && (
+            <select
+              value={aiTeamPreset}
+              onChange={(e) => setAiTeamPreset(e.target.value as "personal" | "product" | "all")}
+              disabled={aiTeamBusy}
+              aria-label={isFr ? "Choisir l'équipe IA" : "Choose AI team"}
+              className="h-9 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="personal">{isFr ? "Mon équipe (4)" : "My team (4)"}</option>
+              <option value="product">{isFr ? "Équipe produit (3)" : "Product team (3)"}</option>
+              <option value="all">{isFr ? "Tous (7)" : "Everyone (7)"}</option>
+            </select>
+          )}
+          {isHost && aiTeamEnabled && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={toggleAiTeam}
+              disabled={aiTeamBusy}
+              aria-pressed={aiTeamActive}
+              title={
+                aiTeamError ||
+                (aiTeamPreset === "product"
+                  ? "Nour (research), Yasmine (UX/UI), Karim (dev)"
+                  : aiTeamPreset === "personal"
+                  ? "Amine (advisor), Lina (brand), Hédi (talent manager), Rim (opportunities)"
+                  : "Amine, Nour, Yasmine, Karim, Lina, Hédi, Rim")
+              }
+              className={`h-9 text-xs gap-1.5 border-zinc-700 ${
+                aiTeamActive ? "bg-violet-600/20 text-violet-300 border-violet-500/40" : "text-zinc-300"
+              } ${aiTeamError ? "border-red-500/60" : ""}`}
+            >
+              {aiTeamBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}
+              <span>
+                {aiTeamActive
+                  ? isFr ? "Retirer l'équipe IA" : "Remove AI Team"
+                  : isFr ? "Ajouter l'équipe IA" : "Add AI Team"}
+              </span>
+            </Button>
+          )}
           {isHost && (
             <Button
               variant="outline"

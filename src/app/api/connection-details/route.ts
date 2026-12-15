@@ -4,6 +4,7 @@ import { AccessToken } from "livekit-server-sdk";
 import { db } from "@/lib/db";
 import { getCurrentHost } from "@/lib/auth/session";
 import { resolveLiveKitSettings } from "@/lib/livekit/config";
+import { isAiTeamEnabled } from "@/lib/ai-team/config";
 import { extractClientIp } from "@/lib/client-ip";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -113,6 +114,7 @@ async function handleConnectionDetails({ roomUid, requestedName }: TokenMintRequ
       isHost,
       participantName,
       participantIdentity,
+      aiTeamEnabled: isHost && isAiTeamEnabled(process.env),
       meeting: {
         uid: roomUid,
         source: meeting?.source || (isInstantMeeting ? "INSTANT" : "BOOKING"),

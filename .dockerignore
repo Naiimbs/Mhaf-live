@@ -12,3 +12,5 @@ blob-report
 !.env.example
 *.log
 .DS_Store
+ai-worker/node_modules
+ai-worker/.env
