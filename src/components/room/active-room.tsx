@@ -37,6 +37,8 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { aiProfileFromAttributes } from "@/lib/ai-team/config";
 import { MeetingRecorder, type RecorderState } from "@/lib/recording/meeting-recorder";
+import { isInRoomRecordingEnabled } from "@/lib/recording/feature";
+
 import {
   playUserJoinSound,
   playUserLeaveSound,
@@ -59,6 +61,8 @@ import {
   ParticipantEvent,
   Track,
 } from "livekit-client";
+
+const inRoomRecordingEnabled = isInRoomRecordingEnabled(process.env.NEXT_PUBLIC_MEETING_RECORDING_ENABLED);
 
 interface ActiveRoomProps {
   serverUrl: string;
@@ -1851,7 +1855,8 @@ export function ActiveRoom({
             <ScreenShare className="h-5 w-5" />
           </button>
 
-          {/* Record Meeting (Option 1 - In-Browser) */}
+          {/* Record Meeting (Option 1 - In-Browser): hidden until consent + room-wide indicator exist */}
+          {inRoomRecordingEnabled && (
           <button
             type="button"
             id="room-record-btn"
@@ -1871,6 +1876,7 @@ export function ActiveRoom({
             <CircleDot className={`h-4 w-4 ${recorderState.isRecording ? "text-white" : "text-red-500"}`} />
             <span>{recorderState.isRecording ? recorderState.formattedDuration : "REC"}</span>
           </button>
+          )}
 
           {/* End / Leave Call */}
           <button
